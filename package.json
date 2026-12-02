@@ -1,0 +1,13 @@
+{
+  "name": "liga-masters",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "check": "node scripts/check-doc-links.mjs",
+    "db:up": "docker compose up --wait --wait-timeout 60 db",
+    "db:check": "docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U liga -d liga -c \"SHOW server_version;\"",
+    "db:down": "docker compose down"
+  }
+}
