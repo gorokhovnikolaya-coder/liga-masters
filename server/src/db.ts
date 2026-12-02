@@ -6,7 +6,7 @@ export function createPool(connectionString: string) {
 
 export async function inTransaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect()
-  let discard = false
+  let discardConnection = false
 
   try {
     await client.query('BEGIN')
@@ -17,10 +17,11 @@ export async function inTransaction<T>(pool: Pool, action: (client: PoolClient) 
     try {
       await client.query('ROLLBACK')
     } catch {
-      discard = true
+      discardConnection = true
     }
+
     throw error
   } finally {
-    client.release(discard)
+    client.release(discardConnection)
   }
 }

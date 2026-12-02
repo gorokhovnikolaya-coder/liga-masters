@@ -1,30 +1,31 @@
 import { useEffect, useState } from 'react'
 
-const captions = {
-  checking: 'Проверяем подключение к базе данных…',
-  ready: 'Подключение к базе данных установлено',
-  unavailable: 'Не удалось проверить подключение к базе данных',
-}
+import { adminTitle, retryServerStatusLabel, serverStatusCaptions, serverStatusTitle } from './constants'
 
-type Status = keyof typeof captions
+type Status = keyof typeof serverStatusCaptions
 
 export function ServerStatus() {
   const [status, setStatus] = useState<Status>('checking')
 
   useEffect(() => {
-    if (status !== 'checking') return
+    if (status !== 'checking') {
+      return
+    }
 
     const controller = new AbortController()
 
     async function readStatus() {
       try {
         const response = await fetch('/api/v1/admin/status', { signal: controller.signal })
-        const data = response.ok ? await response.json() : null
+        const statusResponse = response.ok ? await response.json() : null
+
         if (!controller.signal.aborted) {
-          setStatus(data?.status === 'ready' ? 'ready' : 'unavailable')
+          setStatus(statusResponse?.status === 'ready' ? 'ready' : 'unavailable')
         }
       } catch {
-        if (!controller.signal.aborted) setStatus('unavailable')
+        if (!controller.signal.aborted) {
+          setStatus('unavailable')
+        }
       }
     }
 
@@ -34,17 +35,17 @@ export function ServerStatus() {
 
   return (
     <>
-      <h1>Администрирование</h1>
+      <h1>{adminTitle}</h1>
       <section className="status-panel" aria-labelledby="server-status-heading">
         <div>
-          <h2 id="server-status-heading">Состояние сервера</h2>
+          <h2 id="server-status-heading">{serverStatusTitle}</h2>
           <p className="status-message" role="status" data-status={status}>
             <span className="status-dot" aria-hidden="true" />
-            {captions[status]}
+            {serverStatusCaptions[status]}
           </p>
         </div>
         <button type="button" onClick={() => setStatus('checking')} disabled={status === 'checking'}>
-          Проверить снова
+          {retryServerStatusLabel}
         </button>
       </section>
     </>

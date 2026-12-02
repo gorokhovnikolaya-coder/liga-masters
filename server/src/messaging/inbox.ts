@@ -12,7 +12,9 @@ export async function receiveEvent(pool: Pool, event: ChannelEvent) {
        RETURNING id`,
       [event.route.channel, event.route.botId, event.eventId, event],
     )
-    if (!rows[0]) return false
+    if (!rows[0]) {
+      return false
+    }
 
     await enqueueJob(client, { kind: 'process_event', payload: { inboxId: rows[0].id } })
     return true
@@ -24,6 +26,7 @@ export async function readEvent(client: PoolClient, inboxId: string) {
     'SELECT event FROM incoming_events WHERE id = $1 FOR UPDATE',
     [inboxId],
   )
+
   return rows[0]?.event
 }
 

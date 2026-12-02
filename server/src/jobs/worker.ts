@@ -27,13 +27,22 @@ interface WorkerOptions {
 export function createWorker(options: WorkerOptions) {
   const { pool, adapters, search, expireOffer, canDeliver, onDeliverySettled, logError } = options
   const conversation = options.conversation ?? welcomeConversation
-  const kinds: ClaimedJob['kind'][] = ['process_event', 'deliver_message']
-  if (search) kinds.push('search')
-  if (expireOffer) kinds.push('expire_offer')
+  const handledJobKinds: ClaimedJob['kind'][] = ['process_event', 'deliver_message']
+
+  if (search) {
+    handledJobKinds.push('search')
+  }
+
+  if (expireOffer) {
+    handledJobKinds.push('expire_offer')
+  }
 
   async function sendMessage({ route, message }: DeliveryPayload): Promise<DeliveryResult> {
-    const adapter = adapters.find(item => item.channel === route.channel && item.botId === route.botId)
-    if (!adapter) return { status: 'permanent_failure', reason: 'adapter_not_configured' }
+    const adapter = adapters.find(adapter => adapter.channel === route.channel && adapter.botId === route.botId)
+
+    if (!adapter) {
+      return { status: 'permanent_failure', reason: 'adapter_not_configured' }
+    }
 
     try {
       return await adapter.send(route.destinationId, message)
@@ -44,55 +53,75 @@ export function createWorker(options: WorkerOptions) {
 
   async function deliver(job: Extract<ClaimedJob, { kind: 'deliver_message' }>) {
     const { payload } = job
-    let outcome = job.deliveryOutcome
-    if (!outcome) {
-      const allowed = await inTransaction(pool, async client => {
-        if (!await lockClaim(client, job)) return false
+    let deliveryOutcome = job.deliveryOutcome
+
+    if (!deliveryOutcome) {
+      const canSendMessage = await inTransaction(pool, async client => {
+        if (!await lockClaim(client, job)) {
+          return false
+        }
+
         if (canDeliver && !await canDeliver(client, payload)) {
           await completeJob(client, job)
           return false
         }
+
         await renewClaim(client, job)
         return true
       })
-      if (!allowed) return
 
-      const result = await sendMessage(payload)
-      if (result.status === 'temporary_failure' && !willFail(job, false)) {
-        await inTransaction(pool, client => failJob(client, job, result.reason, false, result.retryAfterSeconds))
+      if (!canSendMessage) {
         return
       }
 
-      outcome = { result, occurredAt: new Date().toISOString() }
+      const deliveryResult = await sendMessage(payload)
+
+      if (deliveryResult.status === 'temporary_failure' && !willFail(job, false)) {
+        await inTransaction(pool, client => failJob(client, job, deliveryResult.reason, false, deliveryResult.retryAfterSeconds))
+        return
+      }
+
+      deliveryOutcome = { result: deliveryResult, occurredAt: new Date().toISOString() }
+
       try {
-        if (!await recordDelivery(pool, job, outcome)) return
+        if (!await recordDelivery(pool, job, deliveryOutcome)) {
+          return
+        }
       } catch {
-        // При потере ответа БД следующий захват проверит сохранённый результат.
+        // Ответ БД может потеряться после записи результата. При следующем захвате задания читаем этот результат.
         logError?.({ jobId: job.id, requestId: payload.requestId, reason: 'delivery_record_failed' })
         return
       }
     }
 
-    const { result, occurredAt } = outcome
+    const { result: deliveryResult, occurredAt } = deliveryOutcome
+
     try {
       await inTransaction(pool, async client => {
-        if (!await lockClaim(client, job)) return
-        await onDeliverySettled?.(client, payload, result, new Date(occurredAt))
-        if (result.status === 'sent') {
+        if (!await lockClaim(client, job)) {
+          return
+        }
+
+        await onDeliverySettled?.(client, payload, deliveryResult, new Date(occurredAt))
+
+        if (deliveryResult.status === 'sent') {
           await completeJob(client, job)
         } else {
-          await failJob(client, job, result.reason, result.status === 'permanent_failure')
+          await failJob(client, job, deliveryResult.reason, deliveryResult.status === 'permanent_failure')
         }
       })
     } catch {
-      // После записи результата всплытие задания повторит применение результата без отправки сообщения.
+      // При повторной обработке используем сохранённый результат, поэтому сообщение не отправляется повторно.
       logError?.({ jobId: job.id, requestId: payload.requestId, reason: 'delivery_settlement_failed' })
     }
   }
 
   async function processNext() {
-    const job = await claimJob(pool, kinds)
-    if (!job) return false
+    const job = await claimJob(pool, handledJobKinds)
+
+    if (!job) {
+      return false
+    }
 
     try {
       if (job.kind === 'deliver_message') {
@@ -101,10 +130,22 @@ export function createWorker(options: WorkerOptions) {
       }
 
       await inTransaction(pool, async client => {
-        if (!await lockClaim(client, job)) return
-        if (job.kind === 'process_event') await processEvent(client, job.payload.inboxId, conversation)
-        if (job.kind === 'search') await search?.(client, job.payload)
-        if (job.kind === 'expire_offer') await expireOffer?.(client, job.payload)
+        if (!await lockClaim(client, job)) {
+          return
+        }
+
+        if (job.kind === 'process_event') {
+          await processEvent(client, job.payload.inboxId, conversation)
+        }
+
+        if (job.kind === 'search') {
+          await search?.(client, job.payload)
+        }
+
+        if (job.kind === 'expire_offer') {
+          await expireOffer?.(client, job.payload)
+        }
+
         await completeJob(client, job)
       })
     } catch {
@@ -112,13 +153,16 @@ export function createWorker(options: WorkerOptions) {
       logError?.({ jobId: job.id, requestId, reason: 'job_processing_failed' })
       await inTransaction(pool, client => failJob(client, job, 'job_processing_failed'))
     }
+
     return true
   }
 
   async function run(signal: AbortSignal) {
     while (!signal.aborted) {
       try {
-        if (await processNext()) continue
+        if (await processNext()) {
+          continue
+        }
       } catch {
         logError?.({ reason: 'queue_unavailable' })
       }
@@ -126,7 +170,9 @@ export function createWorker(options: WorkerOptions) {
       try {
         await sleep(1_000, undefined, { signal })
       } catch (error) {
-        if (!signal.aborted) throw error
+        if (!signal.aborted) {
+          throw error
+        }
       }
     }
   }

@@ -5,6 +5,7 @@ import type { ChannelAdapter, ChannelEvent, ChannelMessage } from './types.ts'
 export function createTestAdapter(pool: Pool, botId = 'test-bot') {
   const channel = 'test'
   const sent: { destinationId: string; message: ChannelMessage }[] = []
+
   const adapter: ChannelAdapter = {
     channel,
     botId,

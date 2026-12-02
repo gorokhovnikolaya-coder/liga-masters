@@ -17,6 +17,7 @@ async function main() {
     adapters: telegram ? [createTelegramAdapter(telegram)] : [],
     logError,
   })
+
   const controller = new AbortController()
   const stop = () => controller.abort()
   process.once('SIGINT', stop)

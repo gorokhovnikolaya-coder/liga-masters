@@ -36,11 +36,13 @@ test('Telegram игнорирует групповые и неподдержив
 test('Адаптер передаёт кнопки и использует устойчивый маршрут получателя', async () => {
   const adapter = createTelegramAdapter(config, async (url, init) => {
     assert.equal(url, 'https://api.telegram.org/bot321:test/sendMessage')
+
     assert.deepEqual(JSON.parse(init.body), {
       chat_id: '901',
       text: 'Предложение',
       reply_markup: { inline_keyboard: [[{ text: 'Принять', callback_data: 'offer:accept' }]] },
     })
+
     return Response.json({ ok: true })
   })
 

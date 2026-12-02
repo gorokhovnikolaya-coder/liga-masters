@@ -16,6 +16,7 @@ async function main() {
       process.exitCode = 1
     })
   }
+
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
 

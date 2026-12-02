@@ -43,6 +43,7 @@ export async function enqueueJob(client: PoolClient, job: JobInput & { available
      VALUES ($1, $2, COALESCE($3, now())) RETURNING id`,
     [job.kind, job.payload, job.availableAt],
   )
+
   return rows[0].id
 }
 
@@ -62,6 +63,7 @@ export async function claimJob(pool: Pool, kinds: JobKind[]) {
                delivery_outcome AS "deliveryOutcome"`,
     [kinds, randomUUID(), leaseSeconds],
   )
+
   return rows[0]
 }
 
@@ -70,6 +72,7 @@ export async function lockClaim(client: PoolClient, job: ClaimedJob) {
     'SELECT id FROM jobs WHERE id = $1 AND lease_token = $2 FOR UPDATE',
     [job.id, job.leaseToken],
   )
+
   return rowCount === 1
 }
 
@@ -85,6 +88,7 @@ export async function recordDelivery(pool: Pool, job: ClaimedJob, outcome: Deliv
     'UPDATE jobs SET delivery_outcome = $3 WHERE id = $1 AND lease_token = $2',
     [job.id, job.leaseToken, outcome],
   )
+
   return rowCount === 1
 }
 
@@ -110,6 +114,7 @@ export async function failJob(
 ) {
   const terminal = willFail(job, permanent)
   const delaySeconds = Math.max(2 ** job.failures, retryAfterSeconds)
+
   await client.query(
     `UPDATE jobs SET status = $3, finished_at = CASE WHEN $4 THEN now() END,
        available_at = now() + make_interval(secs => $5), failures = failures + 1,

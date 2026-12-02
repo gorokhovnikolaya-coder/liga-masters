@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 
+import { appName, backToAdminLabel, pageNotFoundTitle } from './constants'
 import { ServerStatus } from './ServerStatus'
 import './styles.css'
 
@@ -9,7 +10,7 @@ function App() {
     <>
       <header className="top-bar">
         <div className="container">
-          <Link className="brand" to="/">Лига мастеров</Link>
+          <Link className="brand" to="/">{appName}</Link>
         </div>
       </header>
       <main className="container content">
@@ -17,8 +18,8 @@ function App() {
           <Route index element={<ServerStatus />} />
           <Route path="*" element={
             <>
-              <h1>Страница не найдена</h1>
-              <Link to="/">В администрирование</Link>
+              <h1>{pageNotFoundTitle}</h1>
+              <Link to="/">{backToAdminLabel}</Link>
             </>
           } />
         </Routes>

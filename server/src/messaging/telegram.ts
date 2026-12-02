@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 import type { Pool } from 'pg'
 import type { TelegramConfig } from '../config.ts'
+import { webhookAccessDeniedMessage } from '../constants.ts'
 import { receiveEvent } from './inbox.ts'
 import type { ChannelAction, ChannelAdapter, ChannelEvent, DeliveryResult } from './types.ts'
 
@@ -16,33 +17,53 @@ function numberId(input: unknown) {
 }
 
 function startOrText(text: string): ChannelAction {
-  const match = /^\/start(?:@[A-Za-z0-9_]+)?(?: ([A-Za-z0-9_-]{1,64}))?$/.exec(text)
-  if (match) return { kind: 'start', payload: match[1] }
+  const startCommandMatch = /^\/start(?:@[A-Za-z0-9_]+)?(?: ([A-Za-z0-9_-]{1,64}))?$/.exec(text)
+
+  if (startCommandMatch) {
+    return { kind: 'start', payload: startCommandMatch[1] }
+  }
+
   return { kind: 'text', text }
 }
 
 export function readTelegramUpdate(update: unknown, botId: string) {
-  const body = asObject(update)
-  const eventId = numberId(body?.update_id)
-  if (!eventId) return
+  const updateBody = asObject(update)
+  const eventId = numberId(updateBody?.update_id)
 
-  const callback = asObject(body?.callback_query)
-  const message = asObject(callback ? callback.message : body?.message)
+  if (!eventId) {
+    return
+  }
+
+  const callback = asObject(updateBody?.callback_query)
+  const message = asObject(callback ? callback.message : updateBody?.message)
   const chat = asObject(message?.chat)
   const user = asObject(callback ? callback.from : message?.from)
   const externalUserId = numberId(user?.id)
   const destinationId = numberId(chat?.id)
-  if (chat?.type !== 'private' || !externalUserId || !destinationId || user?.is_bot === true) return
+
+  if (chat?.type !== 'private' || !externalUserId || !destinationId || user?.is_bot === true) {
+    return
+  }
 
   let action: ChannelAction
   let callbackId: string | undefined
+
   if (callback) {
-    if (typeof callback.id !== 'string' || typeof callback.data !== 'string') return
-    if (!callback.data || Buffer.byteLength(callback.data) > 64) return
+    if (typeof callback.id !== 'string' || typeof callback.data !== 'string') {
+      return
+    }
+
+    if (!callback.data || Buffer.byteLength(callback.data) > 64) {
+      return
+    }
+
     callbackId = callback.id
     action = { kind: 'button', value: callback.data }
   } else {
-    if (typeof message?.text !== 'string') return
+    if (typeof message?.text !== 'string') {
+      return
+    }
+
     action = startOrText(message.text)
   }
 
@@ -52,23 +73,28 @@ export function readTelegramUpdate(update: unknown, botId: string) {
     externalUserId,
     action,
   }
+
   return { event, callbackId }
 }
 
 function matchesSecret(header: string | string[] | undefined, secret: string) {
-  if (typeof header !== 'string') return false
-  const received = Buffer.from(header)
-  const expected = Buffer.from(secret)
-  return received.length === expected.length && timingSafeEqual(received, expected)
+  if (typeof header !== 'string') {
+    return false
+  }
+
+  const receivedSecret = Buffer.from(header)
+  const expectedSecret = Buffer.from(secret)
+  return receivedSecret.length === expectedSecret.length && timingSafeEqual(receivedSecret, expectedSecret)
 }
 
 export const registerTelegramWebhook: FastifyPluginAsync<{ pool: Pool; config: TelegramConfig }> = async (app, options) => {
   const { pool, config } = options
+
   app.post('/webhooks/telegram', {
     bodyLimit: 128 * 1024,
     onRequest: async (request, reply) => {
       if (!matchesSecret(request.headers['x-telegram-bot-api-secret-token'], config.webhookSecret)) {
-        await reply.code(403).send({ error: 'Доступ запрещён' })
+        await reply.code(403).send({ error: webhookAccessDeniedMessage })
       }
     },
     schema: {
@@ -80,29 +106,35 @@ export const registerTelegramWebhook: FastifyPluginAsync<{ pool: Pool; config: T
     },
   }, async request => {
     const update = readTelegramUpdate(request.body, config.botId)
-    if (!update) return { ok: true }
+
+    if (!update) {
+      return { ok: true }
+    }
 
     await receiveEvent(pool, update.event)
+
     if (update.callbackId) {
       return { method: 'answerCallbackQuery', callback_query_id: update.callbackId }
     }
+
     return { ok: true }
   })
 }
 
-export function createTelegramAdapter(config: TelegramConfig, request: typeof fetch = fetch): ChannelAdapter {
+export function createTelegramAdapter(config: TelegramConfig, sendRequest: typeof fetch = fetch): ChannelAdapter {
   return {
     channel: 'telegram',
     botId: config.botId,
 
     async send(destinationId, message): Promise<DeliveryResult> {
       const buttons = message.buttons ?? []
+
       if (!message.text || buttons.some(button => !button.value || Buffer.byteLength(button.value) > 64)) {
         return { status: 'permanent_failure', reason: 'invalid_message' }
       }
 
       try {
-        const response = await request(`https://api.telegram.org/bot${config.token}/sendMessage`, {
+        const response = await sendRequest(`https://api.telegram.org/bot${config.token}/sendMessage`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           redirect: 'error',
@@ -115,19 +147,28 @@ export function createTelegramAdapter(config: TelegramConfig, request: typeof fe
               : undefined,
           }),
         })
-        const result = asObject(await response.json().catch(() => undefined))
-        if (response.ok && result?.ok === true) return { status: 'sent' }
 
-        const code = typeof result?.error_code === 'number' ? result.error_code : response.status
-        if (code === 429) {
-          const retryAfter = asObject(result?.parameters)?.retry_after
+        const telegramResponseBody = asObject(await response.json().catch(() => undefined))
+
+        if (response.ok && telegramResponseBody?.ok === true) {
+          return { status: 'sent' }
+        }
+
+        const telegramErrorCode = typeof telegramResponseBody?.error_code === 'number' ? telegramResponseBody.error_code : response.status
+
+        if (telegramErrorCode === 429) {
+          const retryAfter = asObject(telegramResponseBody?.parameters)?.retry_after
+
           const retryAfterSeconds = typeof retryAfter === 'number' && Number.isSafeInteger(retryAfter) && retryAfter > 0
             && retryAfter <= 2_147_483_647 ? retryAfter : undefined
+
           return { status: 'temporary_failure', reason: 'rate_limit', retryAfterSeconds }
         }
-        if (code === 408 || code >= 500 || code < 400) {
+
+        if (telegramErrorCode === 408 || telegramErrorCode >= 500 || telegramErrorCode < 400) {
           return { status: 'temporary_failure', reason: 'provider_unavailable' }
         }
+
         return { status: 'permanent_failure', reason: 'provider_rejected' }
       } catch {
         return { status: 'temporary_failure', reason: 'transport' }

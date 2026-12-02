@@ -30,6 +30,7 @@ beforeEach(async () => {
 
 after(async () => {
   await pool.end()
+
   try {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
   } finally {
@@ -39,8 +40,11 @@ after(async () => {
 
 async function processJobs(worker) {
   for (let count = 0; count < 10; count++) {
-    if (!await worker.processNext()) return
+    if (!await worker.processNext()) {
+      return
+    }
   }
+
   assert.fail('Очередь не завершилась после обработки десяти заданий')
 }
 
@@ -54,18 +58,23 @@ test('Вебхук надёжно принимает событие, два ка
   const testChannel = createTestAdapter(pool, telegram.botId)
   const otherBot = createTestAdapter(pool, 'other-bot')
   const telegramSent = []
+
   const telegramAdapter = createTelegramAdapter(telegram, async (_url, init) => {
     telegramSent.push(JSON.parse(init.body))
     return Response.json({ ok: true })
   })
+
   const processed = []
+
   const conversation = async (client, context) => {
     const { action } = context.event
     processed.push({ ...context, action })
     await saveDialogState(client, context, { lastAction: action.kind })
+
     if (action.kind === 'start') {
       return { text: `Приглашение ${action.payload}`, buttons: [{ label: 'Дальше', value: 'next' }] }
     }
+
     return { text: action.kind === 'text' ? action.text : action.value }
   }
   const restartWorker = () => createWorker({
@@ -102,11 +111,13 @@ test('Вебхук надёжно принимает событие, два ка
   const testContexts = processed.filter(item => item.event.route.channel === 'test')
   assert.notEqual(telegramContext.userId, testContexts[0].userId)
   assert.equal(testContexts[0].accountId, testContexts[1].accountId)
+
   assert.deepEqual(telegramSent[0], {
     chat_id: '321',
     text: 'Приглашение code_1',
     reply_markup: { inline_keyboard: [[{ text: 'Дальше', callback_data: 'next' }]] },
   })
+
   assert.equal(testChannel.sent[0].destinationId, 'test-chat')
   assert.equal(testChannel.sent[0].message.text, telegramSent[0].text)
   assert.equal(otherBot.sent.length, 1)
@@ -114,9 +125,11 @@ test('Вебхук надёжно принимает событие, два ка
   const text = telegramEvent(101, { message: { chat: { id: 321, type: 'private' }, from: { id: 321 }, text: 'Синтетический текст' } })
   assert.equal((await send(text)).statusCode, 200)
   await processJobs(restartWorker())
+
   const callback = await send(telegramEvent(102, {
     callback_query: { id: 'callback-1', data: 'next', from: { id: 321 }, message: { chat: { id: 321, type: 'private' } } },
   }))
+
   assert.deepEqual(callback.json(), { method: 'answerCallbackQuery', callback_query_id: 'callback-1' })
   await processJobs(restartWorker())
 
@@ -129,22 +142,28 @@ test('Вебхук надёжно принимает событие, два ка
 
 test('По истечении аренды новый обработчик подбирает то же задание и сохраняет срок предложения', async () => {
   const originalDeadline = new Date(Date.now() + 300_000)
+
   const id = await inTransaction(pool, client => enqueueJob(client, {
     kind: 'expire_offer',
     payload: { offerId: 'offer-1' },
     availableAt: originalDeadline,
   }))
+
   const expiredOffers = []
+
   const restartWorker = () => createWorker({
     pool, adapters: [],
     expireOffer: async (_client, payload) => expiredOffers.push(payload.offerId),
   })
+
   assert.equal(await restartWorker().processNext(), false)
+
   assert.equal((await pool.query('SELECT available_at FROM jobs WHERE id = $1', [id])).rows[0].available_at.getTime(),
     originalDeadline.getTime())
 
   await pool.query(`UPDATE jobs SET available_at = now() - interval '1 minute', lease_token = gen_random_uuid(),
                     lease_until = now() - interval '1 second' WHERE id = $1`, [id])
+
   const results = await Promise.all([restartWorker().processNext(), restartWorker().processNext()])
   assert.equal(results.filter(Boolean).length, 1)
   assert.deepEqual(expiredOffers, ['offer-1'])
@@ -153,13 +172,16 @@ test('По истечении аренды новый обработчик по�
 test('Исчерпание повторов доставки передаёт исход и ставит следующий поиск в одной транзакции', async () => {
   const attempted = []
   const searched = []
+
   const payload = {
     route: { channel: 'test', botId: 'fail-bot', destinationId: 'recipient' },
     message: { text: 'Обезличенное предложение', buttons: [{ label: 'Принять', value: 'offer-1' }] },
     requestId: 'request-1',
     offerId: 'offer-1',
   }
+
   const id = await inTransaction(pool, client => enqueueJob(client, { kind: 'deliver_message', payload }))
+
   const restartWorker = () => createWorker({
     pool,
     adapters: [{
@@ -183,8 +205,10 @@ test('Исчерпание повторов доставки передаёт и
 
   assert.equal(attempted.length, 4)
   assert.ok(attempted.every(attempt => JSON.stringify(attempt) === JSON.stringify(attempted[0])))
+
   assert.deepEqual((await pool.query('SELECT status, failures, last_error FROM jobs WHERE id = $1', [id])).rows[0],
     { status: 'failed', failures: 4, last_error: 'transport' })
+
   await processJobs(restartWorker())
   assert.deepEqual(searched, [{ requestId: payload.requestId, attemptId: 'attempt-1' }])
 })
@@ -192,30 +216,38 @@ test('Исчерпание повторов доставки передаёт и
 test('Утратившая актуальность отправка пропускается, известный результат после сбоя применяется без новой отправки', async () => {
   const channel = createTestAdapter(pool)
   const restartWorker = options => createWorker({ pool, adapters: [channel.adapter], ...options })
+
   const addDelivery = requestId => inTransaction(pool, client => enqueueJob(client, {
     kind: 'deliver_message',
     payload: { route: { channel: 'test', botId: 'test-bot', destinationId: 'id' }, message: { text: 'Уведомление' }, requestId },
   }))
+
   const staleId = await addDelivery('stale-request')
   const sentId = await addDelivery('current-request')
   const canDeliver = async (_client, payload) => payload.requestId !== 'stale-request'
+
   const originalWorker = restartWorker({
     canDeliver,
     onDeliverySettled: async () => { throw new Error('Синтетический сбой применения результата') },
   })
+
   await processJobs(originalWorker)
   assert.equal(channel.sent.length, 1)
+
   assert.deepEqual((await pool.query('SELECT status, delivery_outcome FROM jobs WHERE id = $1', [staleId])).rows[0],
     { status: 'completed', delivery_outcome: null })
+
   const status = (await pool.query('SELECT status, delivery_outcome FROM jobs WHERE id = $1', [sentId])).rows[0]
   assert.equal(status.status, 'pending')
   assert.equal(status.delivery_outcome.result.status, 'sent')
   await pool.query("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = $1", [sentId])
 
   const recorded = []
+
   await processJobs(restartWorker({
     onDeliverySettled: async (_client, payload, result, occurredAt) => recorded.push({ payload, result, occurredAt }),
   }))
+
   assert.equal(channel.sent.length, 1)
   assert.equal(recorded[0].payload.requestId, 'current-request')
   assert.equal(recorded[0].occurredAt.toISOString(), status.delivery_outcome.occurredAt)
@@ -224,6 +256,7 @@ test('Утратившая актуальность отправка пропу�
 
 test('Потеря ответа БД при записи итоговой доставки оставляет исход для повторного применения', async () => {
   const channel = createTestAdapter(pool)
+
   const id = await inTransaction(pool, client => enqueueJob(client, {
     kind: 'deliver_message',
     payload: {
@@ -231,15 +264,22 @@ test('Потеря ответа БД при записи итоговой дос
       message: { text: 'Уведомление' },
     },
   }))
+
   await pool.query('UPDATE jobs SET failures = 3 WHERE id = $1', [id])
+
   const unreliablePool = {
     connect: pool.connect.bind(pool),
     async query(statement, parameters) {
       const result = await pool.query(statement, parameters)
-      if (statement.startsWith('UPDATE jobs SET delivery_outcome')) throw new Error('Потерян ответ БД')
+
+      if (statement.startsWith('UPDATE jobs SET delivery_outcome')) {
+        throw new Error('Потерян ответ БД')
+      }
+
       return result
     },
   }
+
   const interruptedWorker = createWorker({ pool: unreliablePool, adapters: [channel.adapter] })
   assert.equal(await interruptedWorker.processNext(), true)
   assert.equal(channel.sent.length, 1)
@@ -249,11 +289,13 @@ test('Потеря ответа БД при записи итоговой дос
 
   await pool.query("UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = $1", [id])
   const settled = []
+
   const restartedWorker = createWorker({
     pool,
     adapters: [channel.adapter],
     onDeliverySettled: async (_client, _payload, result) => settled.push(result),
   })
+
   assert.equal(await restartedWorker.processNext(), true)
   assert.deepEqual(settled, [{ status: 'sent' }])
   assert.equal(channel.sent.length, 1)
