@@ -1,0 +1,111 @@
+:root {
+  color: #17241f;
+  background: #f4f6f3;
+  font: 16px/1.5 system-ui, sans-serif;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.container {
+  width: min(100% - 40px, 920px);
+  margin-inline: auto;
+}
+
+.top-bar {
+  padding-block: 18px;
+  color: #fff;
+  background: #183629;
+}
+
+.brand {
+  color: inherit;
+  font-size: 18px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.content {
+  padding-block: clamp(32px, 8vw, 78px);
+}
+
+h1 {
+  margin: 0 0 24px;
+  font-size: clamp(26px, 6vw, 42px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.status-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid #d5ded6;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.status-message {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 6px 0 0;
+  color: #4a5b51;
+}
+
+.status-dot {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b7970;
+}
+
+[data-status='ready'] .status-dot {
+  background: #168653;
+}
+
+[data-status='unavailable'] .status-dot {
+  background: #a63e23;
+}
+
+button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #b5c5b8;
+  border-radius: 7px;
+  background: #fff;
+  color: #214f38;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:not(:disabled):hover {
+  background: #edf4ee;
+}
+
+button:disabled {
+  color: #68756d;
+  cursor: wait;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #268557;
+  outline-offset: 3px;
+}

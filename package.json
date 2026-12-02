@@ -8,6 +8,34 @@
     "check": "node scripts/check-doc-links.mjs",
     "db:up": "docker compose up --wait --wait-timeout 60 db",
     "db:check": "docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U liga -d liga -c \"SHOW server_version;\"",
-    "db:down": "docker compose down"
-  }
+    "db:down": "docker compose down",
+    "dev:api": "node --env-file-if-exists=.env --watch server/src/main.ts",
+    "dev:worker": "node --env-file-if-exists=.env --watch server/src/worker-main.ts",
+    "dev:admin": "vite --config admin/vite.config.ts",
+    "start:api": "node --env-file-if-exists=.env dist/server/main.js",
+    "start:worker": "node --env-file-if-exists=.env dist/server/worker-main.js",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
+    "typecheck": "tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p admin/tsconfig.json",
+    "build": "tsc -p server/tsconfig.json && vite build --config admin/vite.config.ts",
+    "test": "node --test server/test/*.test.mjs",
+    "test:integration": "node --env-file-if-exists=.env --test server/test/*.integration.mjs"
+  },
+  "dependencies": {
+    "fastify": "5.12.8",
+    "node-pg-migrate": "9.0.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "7.18.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  },
+  "type": "module"
 }
