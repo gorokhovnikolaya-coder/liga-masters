@@ -65,7 +65,7 @@ npm run test:integration
 
 [GitHub Actions](./.github/workflows/verify.yml) запускает `npm ci`, `npm run verify` и `npm run test:integration` на Node.js из `.nvmrc` и отдельном сервисе PostgreSQL 18. Прогон доступен для PR в `main`, после обновления `main` и вручную через **Actions → Проверки проекта → Run workflow** после появления workflow в основной ветке удалённого репозитория. Сервис PostgreSQL поднимается на раннере, поэтому локальный доступ к базе и секреты для прогона не требуются.
 
-После первого успешного прогона включите для `main` правило **Require a pull request before merging** и обязательную проверку **Node.js 24 / PostgreSQL 18**. Для приёмки откройте тестовый PR с намеренно падающей проверкой, убедитесь, что слияние заблокировано, и закройте PR. [Настройка правил GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
+В основном репозитории изменения вливаются в `main` через PR. Перед слиянием GitHub требует, чтобы ветка PR включала актуальную `main` и прошла проверку **Node.js 24 / PostgreSQL 18**. При переносе проекта в другой репозиторий включите эти правила после первого успешного прогона. Для приёмки откройте тестовый PR с намеренно падающей проверкой, убедитесь, что слияние заблокировано, и закройте PR. [Настройка защиты веток GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule).
 
 ## Подключение мессенджера
 
