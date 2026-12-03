@@ -11,6 +11,7 @@ export async function migrateDatabase(
     direction,
     schema,
     createSchema: schema !== 'public',
+    advisoryLockMode: schema === 'public' ? 'fail' : 'wait',
     migrationsTable: 'pgmigrations',
     checkOrder: true,
   })

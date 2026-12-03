@@ -13,10 +13,20 @@ import { migrateDatabase } from '../src/migrations.ts'
 
 const localUrl = readDatabaseUrl({ LIGA_DB_PORT: process.env.LIGA_DB_PORT })
 const databaseUrl = process.env.LIGA_TEST_DATABASE_URL || localUrl
+const db = createPool(databaseUrl)
+
+try {
+  await db.query('SELECT 1')
+} catch {
+  await db.end()
+  throw new Error(
+    'Тестовая база PostgreSQL недоступна. Запустите npm run db:up или проверьте LIGA_TEST_DATABASE_URL и LIGA_DB_PORT.',
+  )
+}
+
 const schema = `lm_test_${randomUUID().replaceAll('-', '')}`
 const schemaUrl = new URL(databaseUrl)
 schemaUrl.searchParams.set('options', `-c search_path=${schema}`)
-const db = createPool(databaseUrl)
 const pool = createPool(schemaUrl.toString())
 const telegram = { botId: '123', token: '123:test', webhookSecret: 'secret-for-test' }
 

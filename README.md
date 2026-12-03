@@ -25,7 +25,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` проверяет пути в ссылках Markdown-файлов в корне и в `docs/`, если путь начинается с `./` или `../`. Для проверки достаточно Node.js и npm. Эту же пару команд `npm ci` и `npm run check` можно запускать в CI. Команды проверки приложения приведены ниже.
+`npm run check` проверяет пути в ссылках Markdown-файлов в корне и в `docs/`, если путь начинается с `./` или `../`. Для проверки достаточно Node.js и npm. Команды проверки приложения приведены ниже.
 
 ## Локальная база данных
 
@@ -53,12 +53,19 @@ npm run db:migrate
 
 ```bash
 npm run verify
+npm run db:up
 npm run test:integration
 ```
 
 `npm run verify` проверяет ссылки, форматирование, правила ESLint и типы, запускает модульные тесты и сборку. Для форматирования используйте `npm run format`, для автоматических исправлений ESLint — `npm run lint:fix`. Отдельные проверки запускаются через `npm run format:check`, `npm run lint` и `npm run typecheck`.
 
-`npm run test:integration` работает с PostgreSQL и создаёт отдельную схему для каждой проверки запуска. По умолчанию используется локальная база Compose. Задайте `LIGA_TEST_DATABASE_URL`, чтобы использовать другую тестовую базу с правом создания схем. Сборка создаёт `dist/server/` и `dist/admin/`. Команды `npm run start:api` и `npm run start:worker` запускают собранные процессы.
+`npm run test:integration` проверяет подключение к PostgreSQL перед миграциями. Каждый прогон создаёт и удаляет собственную схему. По умолчанию используется локальная база Compose. Задайте `LIGA_TEST_DATABASE_URL`, чтобы использовать другую тестовую базу с правом создания схем. Сборка создаёт `dist/server/` и `dist/admin/`. Команды `npm run start:api` и `npm run start:worker` запускают собранные процессы.
+
+## Проверки в CI
+
+[GitHub Actions](./.github/workflows/verify.yml) запускает `npm ci`, `npm run verify` и `npm run test:integration` на Node.js из `.nvmrc` и отдельном сервисе PostgreSQL 18. Прогон доступен для PR в `main`, после обновления `main` и вручную через **Actions → Проверки проекта → Run workflow** после появления workflow в основной ветке удалённого репозитория. Сервис PostgreSQL поднимается на раннере, поэтому локальный доступ к базе и секреты для прогона не требуются.
+
+В основном репозитории изменения вливаются в `main` через PR. Перед слиянием GitHub требует, чтобы ветка PR включала актуальную `main` и прошла проверку **Node.js 24 / PostgreSQL 18**. При переносе проекта в другой репозиторий включите эти правила после первого успешного прогона. Для приёмки откройте тестовый PR с намеренно падающей проверкой, убедитесь, что слияние заблокировано, и закройте PR. [Настройка защиты веток GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule).
 
 ## Подключение мессенджера
 
