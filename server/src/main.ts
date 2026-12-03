@@ -7,7 +7,9 @@ async function main() {
   const telegram = readTelegramConfig()
   const pool = createPool(readDatabaseUrl())
   const app = createApp({ pool, telegram, logger: true })
+
   pool.on('error', () => app.log.error({ reason: 'database_connection_lost' }))
+
   app.addHook('onClose', async () => pool.end())
 
   const stop = () => {
@@ -29,6 +31,12 @@ async function main() {
 }
 
 main().catch(() => {
-  console.error(JSON.stringify({ level: 'error', service: 'api', reason: 'startup_failed' }))
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      service: 'api',
+      reason: 'startup_failed',
+    }),
+  )
   process.exitCode = 1
 })
