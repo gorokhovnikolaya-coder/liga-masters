@@ -49,12 +49,14 @@ npm run db:migrate
 
 Запустите в отдельных терминалах `npm run dev:api`, `npm run dev:worker` и `npm run dev:admin`. Админка доступна по адресу `http://localhost:5173/admin/`. Vite проксирует запросы `/api/v1/admin/` в Fastify на локальном порту `LIGA_API_PORT` (по умолчанию 3000). `GET /health` проверяет доступность процесса API, `GET /api/v1/admin/status` проверяет подключение к базе. В рабочем окружении задайте `DATABASE_URL` и обслуживайте сборку админки и API на одном домене.
 
+Перед сдачей изменения запустите:
+
 ```bash
-npm run typecheck
-npm run test
+npm run verify
 npm run test:integration
-npm run build
 ```
+
+`npm run verify` проверяет ссылки, форматирование, правила ESLint и типы, запускает модульные тесты и сборку. Для форматирования используйте `npm run format`, для автоматических исправлений ESLint — `npm run lint:fix`. Отдельные проверки запускаются через `npm run format:check`, `npm run lint` и `npm run typecheck`.
 
 `npm run test:integration` работает с PostgreSQL и создаёт отдельную схему для каждой проверки запуска. По умолчанию используется локальная база Compose. Задайте `LIGA_TEST_DATABASE_URL`, чтобы использовать другую тестовую базу с правом создания схем. Сборка создаёт `dist/server/` и `dist/admin/`. Команды `npm run start:api` и `npm run start:worker` запускают собранные процессы.
 

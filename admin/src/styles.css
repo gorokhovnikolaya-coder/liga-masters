@@ -1,7 +1,9 @@
 :root {
   color: #17241f;
   background: #f4f6f3;
-  font: 16px/1.5 system-ui, sans-serif;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
   color-scheme: light;
 }
 

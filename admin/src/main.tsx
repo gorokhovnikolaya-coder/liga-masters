@@ -10,18 +10,23 @@ function App() {
     <>
       <header className="top-bar">
         <div className="container">
-          <Link className="brand" to="/">{appName}</Link>
+          <Link className="brand" to="/">
+            {appName}
+          </Link>
         </div>
       </header>
       <main className="container content">
         <Routes>
           <Route index element={<ServerStatus />} />
-          <Route path="*" element={
-            <>
-              <h1>{pageNotFoundTitle}</h1>
-              <Link to="/">{backToAdminLabel}</Link>
-            </>
-          } />
+          <Route
+            path="*"
+            element={
+              <>
+                <h1>{pageNotFoundTitle}</h1>
+                <Link to="/">{backToAdminLabel}</Link>
+              </>
+            }
+          />
         </Routes>
       </main>
     </>

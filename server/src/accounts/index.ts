@@ -5,7 +5,11 @@ export interface ChannelIdentity {
   userId: string
 }
 
-export async function resolveChannelAccount(client: PoolClient, channel: string, externalUserId: string) {
+export async function resolveChannelAccount(
+  client: PoolClient,
+  channel: string,
+  externalUserId: string,
+) {
   // Блокировка по каналу и внешнему ID нужна до создания строки аккаунта, чтобы два первых события не создали дубли.
   await client.query(
     'SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1::text, $2::text)::text, 0))',
@@ -21,7 +25,9 @@ export async function resolveChannelAccount(client: PoolClient, channel: string,
     return existingAccountResult.rows[0]
   }
 
-  const createdUserResult = await client.query<{ id: string }>('INSERT INTO users DEFAULT VALUES RETURNING id')
+  const createdUserResult = await client.query<{ id: string }>(
+    'INSERT INTO users DEFAULT VALUES RETURNING id',
+  )
 
   const createdAccountResult = await client.query<ChannelIdentity>(
     `INSERT INTO channel_accounts (user_id, channel, external_user_id)

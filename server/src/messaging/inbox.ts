@@ -4,7 +4,7 @@ import { enqueueJob } from '../jobs/store.ts'
 import type { ChannelEvent } from './types.ts'
 
 export async function receiveEvent(pool: Pool, event: ChannelEvent) {
-  return inTransaction(pool, async client => {
+  return inTransaction(pool, async (client) => {
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO incoming_events (channel, bot_id, external_event_id, event)
        VALUES ($1, $2, $3, $4)
@@ -31,5 +31,8 @@ export async function readEvent(client: PoolClient, inboxId: string) {
 }
 
 export async function completeEvent(client: PoolClient, inboxId: string) {
-  await client.query('UPDATE incoming_events SET event = NULL, processed_at = now() WHERE id = $1', [inboxId])
+  await client.query(
+    'UPDATE incoming_events SET event = NULL, processed_at = now() WHERE id = $1',
+    [inboxId],
+  )
 }

@@ -4,7 +4,10 @@ export function createPool(connectionString: string) {
   return new pg.Pool({ connectionString, connectionTimeoutMillis: 5_000 })
 }
 
-export async function inTransaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(
+  pool: Pool,
+  action: (client: PoolClient) => Promise<T>,
+): Promise<T> {
   const client = await pool.connect()
   let discardConnection = false
 

@@ -29,5 +29,12 @@ export interface ChannelAdapter {
 
 export type DeliveryResult =
   | { status: 'sent' }
-  | { status: 'temporary_failure'; reason: 'transport' | 'provider_unavailable' | 'rate_limit'; retryAfterSeconds?: number }
-  | { status: 'permanent_failure'; reason: 'provider_rejected' | 'adapter_not_configured' | 'invalid_message' }
+  | {
+      status: 'temporary_failure'
+      reason: 'transport' | 'provider_unavailable' | 'rate_limit'
+      retryAfterSeconds?: number
+    }
+  | {
+      status: 'permanent_failure'
+      reason: 'provider_rejected' | 'adapter_not_configured' | 'invalid_message'
+    }

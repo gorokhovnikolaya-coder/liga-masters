@@ -17,7 +17,11 @@ export type ConversationHandler = (
   context: ConversationContext,
 ) => Promise<ChannelMessage | void>
 
-export async function saveDialogState(client: PoolClient, context: ConversationContext, state: DialogState) {
+export async function saveDialogState(
+  client: PoolClient,
+  context: ConversationContext,
+  state: DialogState,
+) {
   await client.query(
     'UPDATE dialogs SET state = $1, updated_at = now() WHERE account_id = $2 AND bot_id = $3',
     [state, context.accountId, context.event.route.botId],
@@ -33,7 +37,11 @@ export const welcomeConversation: ConversationHandler = async (client, context) 
   return { text: startDialogPrompt }
 }
 
-export async function processEvent(client: PoolClient, inboxId: string, handleConversation: ConversationHandler) {
+export async function processEvent(
+  client: PoolClient,
+  inboxId: string,
+  handleConversation: ConversationHandler,
+) {
   const event = await readEvent(client, inboxId)
 
   if (!event) {

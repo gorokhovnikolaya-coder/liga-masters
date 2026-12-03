@@ -18,8 +18,14 @@ export function createApp({ pool, telegram, logger = false }: AppOptions) {
   })
 
   app.setErrorHandler((error, request, reply) => {
-    if (typeof error === 'object' && error && 'statusCode' in error
-      && typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500) {
+    if (
+      typeof error === 'object' &&
+      error &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    ) {
       return reply.code(error.statusCode).send({ error: invalidRequestMessage })
     }
 

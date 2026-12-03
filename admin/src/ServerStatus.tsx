@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 
-import { adminTitle, retryServerStatusLabel, serverStatusCaptions, serverStatusTitle } from './constants'
+import {
+  adminTitle,
+  retryServerStatusLabel,
+  serverStatusCaptions,
+  serverStatusTitle,
+} from './constants'
 
 type Status = keyof typeof serverStatusCaptions
 
@@ -17,10 +22,15 @@ export function ServerStatus() {
     async function readStatus() {
       try {
         const response = await fetch('/api/v1/admin/status', { signal: controller.signal })
-        const statusResponse = response.ok ? await response.json() : null
+        const statusResponse: unknown = response.ok ? await response.json() : null
+        const isReady =
+          typeof statusResponse === 'object' &&
+          statusResponse !== null &&
+          'status' in statusResponse &&
+          statusResponse.status === 'ready'
 
         if (!controller.signal.aborted) {
-          setStatus(statusResponse?.status === 'ready' ? 'ready' : 'unavailable')
+          setStatus(isReady ? 'ready' : 'unavailable')
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -44,7 +54,11 @@ export function ServerStatus() {
             {serverStatusCaptions[status]}
           </p>
         </div>
-        <button type="button" onClick={() => setStatus('checking')} disabled={status === 'checking'}>
+        <button
+          type="button"
+          onClick={() => setStatus('checking')}
+          disabled={status === 'checking'}
+        >
           {retryServerStatusLabel}
         </button>
       </section>
