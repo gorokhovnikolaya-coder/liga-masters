@@ -4,9 +4,11 @@ import type { ChannelMessage, ChannelRoute, DeliveryResult } from '../messaging/
 
 export interface DeliveryPayload {
   route: ChannelRoute
-  message: ChannelMessage
+  message?: ChannelMessage
   requestId?: string
   offerId?: string
+  requestVersion?: number
+  visit?: { assignmentId: string; userId: string }
 }
 
 export interface JobPayloads {

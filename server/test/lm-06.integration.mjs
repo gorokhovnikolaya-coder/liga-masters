@@ -1,0 +1,571 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { after, before, test } from 'node:test'
+import { createApp } from '../src/app.ts'
+import { readDatabaseUrl } from '../src/config.ts'
+import { createPool, inTransaction } from '../src/db.ts'
+import { enqueueJob } from '../src/jobs/store.ts'
+import { createWorker } from '../src/jobs/worker.ts'
+import { createTelegramAdapter } from '../src/messaging/telegram.ts'
+import { createTestAdapter } from '../src/messaging/test-adapter.ts'
+import { migrateDatabase } from '../src/migrations.ts'
+import { answerOffer, createDispatchHandlers } from '../src/requests/dispatch.ts'
+
+const databaseUrl =
+  process.env.LIGA_TEST_DATABASE_URL || readDatabaseUrl({ LIGA_DB_PORT: process.env.LIGA_DB_PORT })
+const db = createPool(databaseUrl)
+const schema = `lm_test_${randomUUID().replaceAll('-', '')}`
+const url = new URL(databaseUrl)
+url.searchParams.set('options', `-c search_path=${schema}`)
+const pool = createPool(url.toString())
+const channel = createTestAdapter(pool)
+const newWorker = (adapters = [channel.adapter]) =>
+  createWorker({ pool, adapters, ...createDispatchHandlers(adapters) })
+const estimate = {
+  kind: 'diagnostic',
+  version: 1,
+  minutes: 45,
+  category: { code: 'electric', name: 'Электрика' },
+  terms: 'Выезд 500 ₽',
+}
+const hours = Object.fromEntries(
+  Array.from({ length: 7 }, (_, index) => [index + 1, [{ start: '08:00', end: '20:00' }]]),
+)
+const start = new Date(Date.now() + 86_400_000)
+start.setUTCHours(9, 0, 0, 0)
+let sequence = 0
+
+before(async () => {
+  await db.query('SELECT 1')
+  await migrateDatabase(databaseUrl, schema)
+  await pool.query(`
+    WITH owner AS (INSERT INTO staff(username, password_hash) VALUES ('owner', 'test') RETURNING id)
+    INSERT INTO price_versions(staff_id, positions, catalogs, diagnostic)
+    SELECT id, '[]', '{}', '{}' FROM owner`)
+  await pool.query('UPDATE pilot_settings SET data = data || $1', [
+    {
+      workingHours: hours,
+      zones: [{ code: 'center', name: 'Центр' }],
+      bookingDays: 4,
+      slotMinutes: 30,
+    },
+  ])
+})
+
+after(async () => {
+  await pool.end()
+  try {
+    await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+  } finally {
+    await db.end()
+  }
+})
+
+async function addMaster(destination, { paid = false, channel = 'test', botId = 'test-bot' } = {}) {
+  const {
+    rows: [master],
+  } = await pool.query(
+    `
+    WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+    account AS (
+      INSERT INTO channel_accounts(user_id, channel, external_user_id)
+      SELECT id, $3, $1 FROM person RETURNING id
+    ), dialog AS (
+      INSERT INTO dialogs(account_id, bot_id, destination_id) SELECT id, $4, $1 FROM account
+    )
+    INSERT INTO master_profiles(user_id, name, contact, contact_method, categories, specializations, zones,
+       diagnostic, verified, status, weekly)
+    SELECT id, $1, '', 'telegram', ARRAY['electric'], ARRAY[]::text[], ARRAY['center'], true, true, 'active', $2 FROM person
+    RETURNING id, user_id`,
+    [destination, hours, channel, botId],
+  )
+  if (paid) {
+    await pool.query(
+      `
+      INSERT INTO subscription_payments(master_id, start_at, end_at, paid_at, amount, basis)
+      VALUES ($1, now() - interval '1 day', now() + interval '30 days', now(), 100000, 'test')`,
+      [master.id],
+    )
+  }
+  return master
+}
+
+async function addRequest(destination, startsAt = start) {
+  const id = randomUUID()
+  const attemptId = randomUUID()
+  await inTransaction(pool, async (client) => {
+    await client.query(
+      `
+      WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+      account AS (
+        INSERT INTO channel_accounts(user_id, channel, external_user_id) SELECT id, 'test', $6 FROM person
+      )
+      INSERT INTO service_requests(id, user_id, channel, route, status, selection, description, zone,
+        address, phone, access_notes, price_version, estimate, starts_at, search_id)
+      SELECT $1,id,'test',$2,'waiting_assignment','{}','Описание с личными данными','center',
+        'Секретный адрес','123456789','Код домофона',1,$3,$4,$5 FROM person`,
+      [
+        id,
+        { channel: 'test', botId: 'test-bot', destinationId: destination },
+        estimate,
+        startsAt,
+        attemptId,
+        destination,
+      ],
+    )
+    await enqueueJob(client, { kind: 'search', payload: { requestId: id, attemptId } })
+  })
+  return id
+}
+
+async function drain(worker = newWorker()) {
+  let processed = 0
+  while (await worker.processNext()) {
+    assert.ok(++processed < 40, 'Очередь не завершилась')
+  }
+}
+
+async function send(destination, value, kind = 'button') {
+  await channel.receive({
+    externalUserId: destination,
+    destinationId: destination,
+    eventId: String(++sequence),
+    action: kind === 'text' ? { kind, text: value } : { kind, value },
+  })
+}
+
+function messages(destination) {
+  return channel.sent
+    .filter(({ destinationId }) => destinationId === destination)
+    .map(({ message }) => message)
+}
+function button(destination, label) {
+  const message = messages(destination).at(-1)
+  const found = message?.buttons?.find((button) => label.test(button.label))
+  assert.ok(found, `Кнопка ${label} в ${JSON.stringify(message)}`)
+  return found.value
+}
+async function request(id) {
+  const { rows } = await pool.query('SELECT * FROM service_requests WHERE id = $1', [id])
+  return rows[0]
+}
+async function isolate() {
+  await pool.query("UPDATE master_profiles SET status = 'paused'")
+  channel.sent.length = 0
+}
+
+test('Сценарии 2, 3 и 10: адрес видит только назначенный мастер, выполнение списывает резерв', async () => {
+  await isolate()
+  const { id: masterId } = await addMaster('master')
+  const id = await addRequest('customer')
+  await drain()
+  const offer = messages('master').at(-1)
+  assert.ok(offer, 'Мастер должен получить предложение из очереди')
+  assert.match(offer.text, /Диагностический выезд.*Электрика/s)
+  assert.doesNotMatch(offer.text, /Секретный|личными|123456789|домофона/)
+  const accept = button('master', /^Принять$/)
+  await send('stranger', accept)
+  await drain()
+  assert.equal((await request(id)).status, 'waiting_assignment')
+  await send('master', accept)
+  await send('master', accept)
+  await drain()
+  assert.equal((await request(id)).master_id, masterId)
+  assert.match(messages('customer').at(-1).text, /Визит подтверждён/)
+  const visit = button('master', /^Открыть визит$/)
+  await send('stranger', visit)
+  await send('master', visit)
+  await drain()
+  assert.match(messages('master').at(-1).text, /Секретный адрес.*123456789/s)
+  assert.doesNotMatch(messages('stranger').at(-1).text, /Секретный адрес/)
+  await pool.query(
+    "UPDATE service_requests SET starts_at = now() - interval '1 minute' WHERE id = $1",
+    [id],
+  )
+  await send('master', visit)
+  await drain()
+  await send('master', button('master', /^Работы выполнены$/))
+  await drain()
+  await send('master', '1500,50', 'text')
+  await drain()
+  await send('master', button('master', /^Неизвестно$/))
+  await drain()
+  await send('master', button('master', /^Менял/))
+  await drain()
+  assert.equal((await request(id)).status, 'completed')
+  assert.deepEqual((await request(id)).visit_result, {
+    price: 150050,
+    paid: null,
+    termsChanged: true,
+  })
+  const { rows } = await pool.query('SELECT outcome FROM master_trials WHERE master_id = $1', [
+    masterId,
+  ])
+  assert.deepEqual(rows, [{ outcome: 'completed' }])
+  assert.match(messages('customer').at(-1).text, /Выполнена/)
+})
+
+async function offers(id) {
+  const { rows } = await pool.query(
+    'SELECT * FROM request_offers WHERE request_id = $1 ORDER BY created_at, id',
+    [id],
+  )
+  return rows
+}
+
+test('Сценарии 4, 9, 13 и 17: порядок отправки, отказ, перезапуск, истечение, ошибка и новый поиск', async () => {
+  await isolate()
+  const { id: timed } = await addMaster('timed')
+  const { id: broken } = await addMaster('broken')
+  const { id: first } = await addMaster('first')
+  const history = await addRequest('history')
+  await pool.query("UPDATE service_requests SET status = 'cancelled' WHERE id = $1", [history])
+  await pool.query(
+    `
+    INSERT INTO request_offers (request_id, attempt_id, master_id, route, source, status, sent_at, closed_at, starts_at, ends_at)
+    VALUES ($1, $2, $3, '{}', 'manual', 'declined', now() - interval '8 days', now() - interval '8 days',
+              now() - interval '7 days', now() - interval '7 days' + interval '45 minutes'),
+           ($1, $2, $4, '{}', 'automatic', 'declined', now() - interval '1 day', now() - interval '1 day',
+              now(), now() + interval '45 minutes')`,
+    [history, randomUUID(), timed, broken],
+  )
+
+  const failingAdapter = {
+    ...channel.adapter,
+    async send(destination, message) {
+      if (
+        destination === 'broken' &&
+        message.buttons?.some(({ value }) => value.startsWith('/offer'))
+      ) {
+        return { status: 'permanent_failure', reason: 'provider_rejected' }
+      }
+      return channel.adapter.send(destination, message)
+    },
+  }
+  const requestId = await addRequest('time-customer')
+  await drain(newWorker([failingAdapter]))
+  assert.deepEqual(
+    (await offers(requestId)).map(({ master_id }) => master_id),
+    [first],
+  )
+  const firstOffer = (await offers(requestId))[0]
+  assert.equal(firstOffer.expires_at - firstOffer.sent_at, 300_000)
+  await send('first', button('first', /^Отклонить$/))
+  await drain(newWorker([failingAdapter]))
+  assert.match(messages('first').at(-1).text, /отклонили/)
+  const lateAccept = button('timed', /^Принять$/)
+  const [declined, active] = await offers(requestId)
+  assert.equal(declined.status, 'declined')
+  assert.equal(active.master_id, timed)
+  assert.equal(active.status, 'active')
+  // При перезапуске срок берётся из базы. Переносим часы только для этого предложения и его задания.
+  await pool.query("UPDATE request_offers SET expires_at = now() - interval '1 ms' WHERE id = $1", [
+    active.id,
+  ])
+  await pool.query(
+    "UPDATE jobs SET available_at = now() WHERE kind = 'expire_offer' AND payload->>'offerId' = $1",
+    [active.id],
+  )
+  await drain(newWorker([failingAdapter]))
+  await send('timed', lateAccept)
+  await drain(newWorker([failingAdapter]))
+  assert.match(messages('timed').at(-1).text, /Срок предложения истёк/)
+  assert.deepEqual(
+    (await offers(requestId)).map(({ status }) => status),
+    ['declined', 'expired', 'delivery_failed'],
+  )
+  assert.equal((await offers(requestId))[2].delivery_error, 'provider_rejected')
+  const waiting = await request(requestId)
+  assert.equal(waiting.status, 'waiting_time')
+  await send('time-customer', button('time-customer', /^Выбрать время$/))
+  await drain()
+  await send('time-customer', button('time-customer', /^\d{2}\.\d{2}/))
+  await drain()
+  await send('time-customer', button('time-customer', /^Подтвердить/))
+  await drain()
+  const retried = await request(requestId)
+  assert.equal(retried.status, 'waiting_assignment')
+  assert.notEqual(retried.search_id, active.attempt_id)
+  assert.equal(retried.number, waiting.number)
+  assert.equal((await offers(requestId)).at(-1).attempt_id, retried.search_id)
+})
+
+test('Сценарий 5: пересекающиеся предложения одному мастеру подтверждают только одну бронь', async () => {
+  await isolate()
+  const { id: masterId, user_id: userId } = await addMaster('paid-master', { paid: true })
+  const one = await addRequest('overlap-one')
+  const two = await addRequest('overlap-two', new Date(start.getTime() + 30 * 60_000))
+  await drain()
+  const [offerOne] = await offers(one)
+  const [offerTwo] = await offers(two)
+  const answers = await Promise.all(
+    [offerOne, offerTwo].map((offer) =>
+      inTransaction(pool, (client) => answerOffer(client, offer.id, userId, true, offer.route)),
+    ),
+  )
+  assert.equal(answers.filter((message) => message === undefined).length, 1)
+  assert.match(answers.find(Boolean).text, /Время визита больше недоступно/)
+  await drain()
+  const requests = await Promise.all([request(one), request(two)])
+  assert.deepEqual(requests.map(({ status }) => status).sort(), ['confirmed', 'waiting_time'])
+  assert.equal(requests.find(({ status }) => status === 'confirmed').master_id, masterId)
+  assert.equal(
+    (
+      await pool.query(
+        'SELECT id FROM service_requests WHERE master_id = $1 AND booked_until IS NOT NULL',
+        [masterId],
+      )
+    ).rowCount,
+    1,
+  )
+})
+
+test('Сценарии 6 и 7: отмена отзывает предложение, освобождает резерв и защищает от задержанной доставки карточки', async () => {
+  await isolate()
+  const { id: masterId } = await addMaster('cancel-master')
+  const openId = await addRequest('open-customer')
+  await drain()
+  const acceptOpen = button('cancel-master', /^Принять$/)
+  await send('open-customer', '/r x ' + openId + ' 1')
+  await drain()
+  await send('cancel-master', acceptOpen)
+  await drain()
+  assert.equal((await request(openId)).status, 'cancelled')
+  assert.deepEqual(
+    (await offers(openId)).map(({ status, close_reason }) => [status, close_reason]),
+    [['revoked', 'client_cancelled']],
+  )
+  assert.match(messages('cancel-master').at(-1).text, /Отменена/)
+
+  const confirmedId = await addRequest('cancel-customer')
+  await drain()
+  await send('cancel-master', button('cancel-master', /^Принять$/))
+  await drain()
+  const visit = button('cancel-master', /^Открыть визит$/)
+  const confirmed = await request(confirmedId)
+  assert.ok(confirmed.booked_until)
+  await send('cancel-master', visit)
+  assert.equal(await newWorker().processNext(), true)
+  const {
+    rows: [job],
+  } = await pool.query(
+    `
+    UPDATE jobs SET available_at = now() + interval '1 day' WHERE payload->>'requestId' = $1
+      AND payload ? 'visit' RETURNING id, payload`,
+    [confirmedId],
+  )
+  assert.doesNotMatch(JSON.stringify(job.payload), /Секретный адрес|123456789/)
+  await send('cancel-customer', '/r x ' + confirmedId + ' ' + confirmed.version)
+  await drain()
+  const cancelled = await request(confirmedId)
+  assert.equal(cancelled.status, 'cancelled')
+  assert.equal(cancelled.booked_until, null)
+  assert.equal(
+    (await pool.query('SELECT outcome FROM master_trials WHERE master_id = $1', [masterId])).rows[0]
+      .outcome,
+    'released',
+  )
+  await pool.query('UPDATE jobs SET available_at = now() WHERE id = $1', [job.id])
+  await drain()
+  assert.doesNotMatch(
+    messages('cancel-master')
+      .map(({ text }) => text)
+      .join('\n'),
+    /Секретный адрес/,
+  )
+  assert.match(messages('cancel-master').at(-1).text, /Отменена/)
+})
+
+test('Сценарии 7 и 18: отказ до визита запускает замену, несостоявшиеся работы освобождают пробное право', async () => {
+  await isolate()
+  const { id: original } = await addMaster('original')
+  const id = await addRequest('replacement-customer')
+  await drain()
+  await send('original', button('original', /^Принять$/))
+  await drain()
+  const initial = await request(id)
+  const { id: replacement } = await addMaster('replacement')
+  await send('original', button('original', /^Открыть визит$/))
+  await drain()
+  await send('original', button('original', /^Не смогу приехать$/))
+  await drain()
+  await send('original', 'Перенесли смену', 'text')
+  await drain()
+  assert.equal((await request(id)).booked_until, null)
+  assert.equal((await request(id)).search_id, initial.search_id)
+  assert.equal((await request(id)).starts_at.getTime(), initial.starts_at.getTime())
+  assert.equal((await offers(id))[0].visit_reason, 'Перенесли смену')
+  assert.match(messages('replacement-customer').at(-1).text, /Ищем замену/)
+  await send('replacement', button('replacement', /^Принять$/))
+  await drain()
+  await pool.query('UPDATE service_requests SET starts_at = now() WHERE id = $1', [id])
+  await send('replacement', button('replacement', /^Открыть визит$/))
+  await drain()
+  await send('replacement', button('replacement', /^Работы не состоялись$/))
+  await drain()
+  await send('replacement', 'Клиента не было на объекте', 'text')
+  await drain()
+  assert.equal((await request(id)).status, 'cancelled')
+  assert.deepEqual(
+    (await offers(id)).map(({ visit_outcome }) => visit_outcome),
+    ['declined', 'no_work'],
+  )
+  const { rows } = await pool.query(
+    'SELECT outcome FROM master_trials WHERE master_id = ANY($1::uuid[])',
+    [[original, replacement]],
+  )
+  assert.deepEqual(
+    rows.map(({ outcome }) => outcome),
+    ['released', 'released'],
+  )
+  assert.match(messages('replacement-customer').at(-1).text, /Работы не состоялись/)
+})
+
+test('Сценарий 12: Telegram доставляет предложение и передаёт ответ в общую операцию', async () => {
+  await isolate()
+  const telegram = { botId: '123', token: '123:test', webhookSecret: 'test-secret' }
+  const app = createApp({ pool, telegram })
+  try {
+    const telegramMessages = []
+    const adapter = createTelegramAdapter(telegram, async (_url, init) => {
+      const message = JSON.parse(init.body)
+      for (const { callback_data } of message.reply_markup?.inline_keyboard.flat() ?? []) {
+        assert.ok(Buffer.byteLength(callback_data) <= 64)
+      }
+      telegramMessages.push(message)
+      return Response.json({ ok: true })
+    })
+    const { id: masterId } = await addMaster('626', { channel: 'telegram', botId: '123' })
+    const id = await addRequest('webhook-customer')
+    const worker = newWorker([channel.adapter, adapter])
+    await drain(worker)
+    assert.match(telegramMessages.at(-1).text, /Диагностический выезд/)
+    assert.doesNotMatch(telegramMessages.at(-1).text, /Секретный адрес/)
+    let callback = telegramMessages.at(-1).reply_markup.inline_keyboard[0][0].callback_data
+    async function callbackEvent() {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/webhooks/telegram',
+        headers: { 'x-telegram-bot-api-secret-token': telegram.webhookSecret },
+        payload: {
+          update_id: ++sequence,
+          callback_query: {
+            id: 'button',
+            data: callback,
+            from: { id: 626 },
+            message: { chat: { id: 626, type: 'private' } },
+          },
+        },
+      })
+      assert.equal(response.statusCode, 200)
+      await drain(worker)
+    }
+    await callbackEvent()
+    assert.equal((await request(id)).master_id, masterId)
+    callback = telegramMessages.at(-1).reply_markup.inline_keyboard[0][0].callback_data
+    await callbackEvent()
+    assert.match(telegramMessages.at(-1).text, /Секретный адрес/)
+  } finally {
+    await app.close()
+  }
+})
+
+test('Сценарии 6 и 7: единственный мастер с пробным правом заново соглашается на перенос', async () => {
+  await isolate()
+  const { id: masterId } = await addMaster('move-master')
+  const id = await addRequest('move-customer')
+  await drain()
+  await send('move-master', button('move-master', /^Принять$/))
+  await drain()
+  const old = await request(id)
+  const proposed = new Date(start.getTime() + 30 * 60_000)
+  await pool.query('UPDATE service_requests SET proposed_at = $2 WHERE id = $1', [id, proposed])
+  await send('move-customer', '/r m ' + id + ' ' + old.version)
+  await drain()
+  const moved = await request(id)
+  assert.equal(moved.status, 'waiting_assignment')
+  assert.equal(moved.booked_until, null)
+  assert.equal(moved.starts_at.getTime(), proposed.getTime())
+  assert.notEqual(moved.search_id, old.search_id)
+  const [previous] = await offers(id)
+  assert.equal(previous.visit_outcome, 'rescheduled')
+  assert.equal(previous.starts_at.getTime(), old.starts_at.getTime())
+  assert.equal(previous.ends_at.getTime(), old.booked_until.getTime())
+  await send('move-master', button('move-master', /^Принять$/))
+  await drain()
+  assert.equal((await request(id)).status, 'confirmed')
+  const { rows } = await pool.query(
+    'SELECT outcome FROM master_trials WHERE master_id = $1 ORDER BY reserved_at',
+    [masterId],
+  )
+  assert.deepEqual(rows, [{ outcome: 'released' }, { outcome: null }])
+})
+
+test('Сценарии 4 и 9: срок ответа начинается после доставки и проверяется до фонового закрытия', async () => {
+  await isolate()
+  await addMaster('slow-master')
+  const id = await addRequest('slow-customer')
+  const { promise: sending, resolve: markSending } = Promise.withResolvers()
+  const { promise: acknowledged, resolve: acknowledge } = Promise.withResolvers()
+  const worker = newWorker([
+    {
+      ...channel.adapter,
+      async send(destination, message) {
+        markSending()
+        await acknowledged
+        return channel.adapter.send(destination, message)
+      },
+    },
+  ])
+  await worker.processNext()
+  const delivery = worker.processNext()
+  try {
+    await Promise.race([sending, delivery])
+    const [offer] = await offers(id)
+    assert.equal(offer.status, 'sending')
+    assert.equal(offer.expires_at, null)
+  } finally {
+    acknowledge()
+    await delivery
+  }
+  const [delivered] = await offers(id)
+  assert.equal(delivered.expires_at - delivered.sent_at, 300_000)
+  await pool.query("UPDATE request_offers SET expires_at = now() - interval '1 ms' WHERE id = $1", [
+    delivered.id,
+  ])
+  await send('slow-master', button('slow-master', /^Принять$/))
+  await drain(worker)
+  assert.equal((await offers(id))[0].status, 'expired')
+  assert.equal((await request(id)).status, 'waiting_time')
+  assert.match(messages('slow-master').at(-1).text, /Срок предложения истёк/)
+})
+
+test('Сценарии 2 и 4: проверка расписания перед доставкой и допуска перед принятием', async () => {
+  await isolate()
+  const { id: masterId } = await addMaster('unavailable-master', { paid: true })
+  const id = await addRequest('unavailable-customer')
+  const worker = newWorker()
+  assert.equal(await worker.processNext(), true)
+  assert.equal((await offers(id))[0].status, 'sending')
+  await pool.query("UPDATE master_profiles SET weekly = '{}' WHERE id = $1", [masterId])
+  await drain(worker)
+  assert.equal(messages('unavailable-master').length, 0)
+  assert.equal((await offers(id))[0].close_reason, 'slot_unavailable')
+  assert.equal((await request(id)).status, 'waiting_time')
+
+  await pool.query('UPDATE master_profiles SET weekly = $2 WHERE id = $1', [masterId, hours])
+  await pool.query(
+    "INSERT INTO master_trials(master_id, assignment_id, outcome, settled_at) VALUES ($1, $2, 'completed', now())",
+    [masterId, randomUUID()],
+  )
+  const nextId = await addRequest('access-customer')
+  await drain(worker)
+  await pool.query('UPDATE subscription_payments SET voided_at = now() WHERE master_id = $1', [
+    masterId,
+  ])
+  await send('unavailable-master', button('unavailable-master', /^Принять$/))
+  await drain(worker)
+  assert.equal((await offers(nextId))[0].close_reason, 'access_unavailable')
+  assert.equal((await request(nextId)).booked_until, null)
+  assert.match(messages('unavailable-master').at(-1).text, /подписка или свободное пробное право/)
+})

@@ -2,6 +2,7 @@ import { readDatabaseUrl, readTelegramConfig } from './config.ts'
 import { createPool } from './db.ts'
 import { createWorker } from './jobs/worker.ts'
 import { createTelegramAdapter } from './messaging/telegram.ts'
+import { createDispatchHandlers } from './requests/dispatch.ts'
 
 function logError(details: { jobId?: string; requestId?: string; reason: string }) {
   console.error(JSON.stringify({ level: 'error', service: 'worker', ...details }))
@@ -12,9 +13,11 @@ async function main() {
   const pool = createPool(readDatabaseUrl())
   pool.on('error', () => logError({ reason: 'database_connection_lost' }))
 
+  const adapters = telegram ? [createTelegramAdapter(telegram)] : []
   const worker = createWorker({
     pool,
-    adapters: telegram ? [createTelegramAdapter(telegram)] : [],
+    adapters,
+    ...createDispatchHandlers(adapters),
     logError,
   })
 

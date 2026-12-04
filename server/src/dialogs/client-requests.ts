@@ -90,8 +90,8 @@ export async function handleClientRequests(
   if (command !== '/mine' && command !== '/r') {
     return
   }
-  if (state.draftOpen === true) {
-    await saveDialogState(client, context, { ...state, draftOpen: false })
+  if (state.draftOpen === true || state.visitForm) {
+    await saveDialogState(client, context, { ...state, draftOpen: false, visitForm: undefined })
   }
   if (command === '/mine') {
     const before =
@@ -121,12 +121,7 @@ export async function handleClientRequests(
 
   const [operation, id, revision, value] = args
   const request = requestIdPattern.test(id ?? '')
-    ? await readClientRequest(
-        client,
-        userId,
-        id,
-        operation === 'x' || operation === 's' || operation === 'm',
-      )
+    ? await readClientRequest(client, userId, id)
     : undefined
   if (!request) {
     return { text: copy.unavailable, buttons: [myRequestsButton] }
@@ -145,7 +140,7 @@ export async function handleClientRequests(
     }
   }
   if (operation === 'x') {
-    await cancelRequest(client, request)
+    await cancelRequest(client, request, userId)
     return requestCard((await readClientRequest(client, userId, id)) ?? request)
   }
   if (operation === 'm' && request.status === 'confirmed' && request.proposedAt) {
@@ -153,11 +148,15 @@ export async function handleClientRequests(
     const updated = await confirmRequestTime(
       client,
       request,
+      userId,
       settings,
       request.proposedAt.getTime(),
     )
-    const latest = updated ? await readClientRequest(client, userId, id) : request
-    return requestCard(latest ?? request, updated ? undefined : copy.timeUnavailable)
+    const latest = (await readClientRequest(client, userId, id)) ?? request
+    return requestCard(
+      latest,
+      updated || latest.version !== request.version ? undefined : copy.timeUnavailable,
+    )
   }
   if (request.status === 'waiting_time') {
     const time = /^[a-z0-9]{1,9}$/.test(value ?? '') ? Number.parseInt(value, 36) : undefined
@@ -176,10 +175,12 @@ export async function handleClientRequests(
     }
     if (operation === 's' && time !== undefined) {
       const settings = await readPilotSettings(client, true)
-      if (await confirmRequestTime(client, request, settings, time)) {
-        return requestCard((await readClientRequest(client, userId, id)) ?? request)
+      const updated = await confirmRequestTime(client, request, userId, settings, time)
+      const latest = (await readClientRequest(client, userId, id)) ?? request
+      if (updated || latest.version !== request.version) {
+        return requestCard(latest)
       }
-      return requestTimes(client, request, undefined, copy.timeUnavailable)
+      return requestTimes(client, latest, undefined, copy.timeUnavailable)
     }
   }
   return requestCard(request)

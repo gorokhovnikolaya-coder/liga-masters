@@ -60,7 +60,16 @@ export async function readAvailableStarts(
     at,
     limit = 9,
     excludeRequest,
-  }: { after?: number; at?: number; limit?: number; excludeRequest?: string } = {},
+    releasingAssignmentId,
+    masterId,
+  }: {
+    after?: number
+    at?: number
+    limit?: number
+    excludeRequest?: string
+    releasingAssignmentId?: string
+    masterId?: string
+  } = {},
 ) {
   if (!settings.zones.some(({ code }) => code === zone)) {
     return []
@@ -90,17 +99,17 @@ export async function readAvailableStarts(
   const category = estimate.kind === 'diagnostic' ? estimate.category.code : null
   const { rows } = await client.query<BookingCandidate>(
     `SELECT id, weekly, exceptions FROM master_profiles
-     WHERE status = 'active' AND $1 = ANY(zones) AND specializations @> $2::text[]
+     WHERE status = 'active' AND ($4::uuid IS NULL OR id = $4) AND $1 = ANY(zones) AND specializations @> $2::text[]
        AND ($3::text IS NULL OR (diagnostic AND $3 = ANY(categories)))
        AND EXISTS (
          SELECT 1 FROM dialogs JOIN channel_accounts ON channel_accounts.id = dialogs.account_id
          WHERE channel_accounts.user_id = master_profiles.user_id AND dialogs.destination_id <> ''
        )`,
-    [zone, specializations, category],
+    [zone, specializations, category, masterId ?? null],
   )
   const candidates = []
   for (const candidate of rows) {
-    const access = await readMasterAccess(client, candidate.id, now)
+    const access = await readMasterAccess(client, candidate.id, now, releasingAssignmentId)
     if (access.status === 'trial_available' || access.status === 'subscription_active') {
       candidates.push({
         id: candidate.id,
