@@ -61,6 +61,17 @@ npm run test:integration
 
 `npm run test:integration` проверяет подключение к PostgreSQL перед миграциями. Каждый прогон создаёт и удаляет собственную схему. По умолчанию используется локальная база Compose. Задайте `LIGA_TEST_DATABASE_URL`, чтобы использовать другую тестовую базу с правом создания схем. Сборка создаёт `dist/server/` и `dist/admin/`. Команды `npm run start:api` и `npm run start:worker` запускают собранные процессы.
 
+### Быстрые прогоны для TDD
+
+Запускайте отдельный тест по имени до и после изменения поведения. В этих командах замените шаблон на часть названия своего теста.
+
+```bash
+node --test --test-name-pattern='игнорирует групповые' server/test/telegram.test.mjs
+node --env-file-if-exists=.env --test --test-name-pattern='По истечении аренды' server/test/worker.integration.mjs
+```
+
+Для интеграционного прогона сначала запустите `npm run db:up` или задайте `LIGA_TEST_DATABASE_URL`. Модульные тесты размещайте в `server/test/*.test.mjs`, интеграционные — в `server/test/*.integration.mjs`. Обе группы использует CI.
+
 ## Проверки в CI
 
 [GitHub Actions](./.github/workflows/verify.yml) запускает `npm ci`, `npm run verify` и `npm run test:integration` на Node.js из `.nvmrc` и отдельном сервисе PostgreSQL 18. Прогон доступен для PR в `main`, после обновления `main` и вручную через **Actions → Проверки проекта → Run workflow** после появления workflow в основной ветке удалённого репозитория. Сервис PostgreSQL поднимается на раннере, поэтому локальный доступ к базе и секреты для прогона не требуются.
