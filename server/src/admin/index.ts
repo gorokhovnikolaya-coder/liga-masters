@@ -7,6 +7,8 @@ import {
   adminRecordMissing,
   invalidRequestMessage,
   priceDraftInvalid,
+  subscriptionPeriodConflict,
+  subscriptionRenewalStart,
   staffSignInRejected,
   staffSignInRequired,
   webhookAccessDeniedMessage,
@@ -29,6 +31,13 @@ import {
 } from '../price/index.ts'
 import type { PriceFields } from '../price/types.ts'
 import {
+  changePayment,
+  formatSubscriptionTime,
+  readSubscription,
+  type PaymentFields,
+  type RefundFields,
+} from '../subscriptions/index.ts'
+import {
   idParams,
   invitationBody,
   loginBody,
@@ -38,6 +47,11 @@ import {
   priceDraftBody,
   priceVersionParams,
   publishPriceBody,
+  paymentParams,
+  paymentBody,
+  paymentCorrectionBody,
+  paymentRefundBody,
+  paymentVoidBody,
   settingsBody,
   staffBody,
 } from './schemas.ts'
@@ -287,6 +301,118 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
         }
         reply.code(204)
       }),
+  )
+
+  const subscriptionPath = '/masters/:id/subscription'
+  const paymentPath = subscriptionPath + '/:paymentId'
+  type PaymentParams = IdParam & { paymentId: string }
+
+  function paymentResponse(
+    reply: FastifyReply,
+    result: Awaited<ReturnType<typeof changePayment>>,
+    code: number,
+  ) {
+    if (result.status === 'saved') {
+      reply.code(code)
+      return { id: result.id }
+    }
+    if (result.status === 'missing') {
+      reply.code(404)
+      return { error: adminRecordMissing }
+    }
+    if (result.status === 'invalid') {
+      reply.code(400)
+      return { error: invalidRequestMessage }
+    }
+    reply.code(409)
+    if (result.status === 'renewal') {
+      return { error: subscriptionRenewalStart + formatSubscriptionTime(result.startAt) }
+    }
+    return { error: subscriptionPeriodConflict }
+  }
+
+  app.get<{ Params: IdParam }>(
+    subscriptionPath,
+    { schema: { params: idParams } },
+    (request, reply) =>
+      withStaff(request, reply, async (client) => {
+        const ledger = await readSubscription(client, request.params.id)
+        if (!ledger) {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        return ledger
+      }),
+  )
+
+  app.post<{ Params: IdParam; Body: PaymentFields }>(
+    subscriptionPath,
+    { schema: { params: idParams, body: paymentBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) =>
+        paymentResponse(
+          reply,
+          await changePayment(client, account.id, request.params.id, {
+            kind: 'record',
+            fields: request.body,
+          }),
+          201,
+        ),
+      ),
+  )
+
+  app.put<{ Params: PaymentParams; Body: PaymentFields & { reason: string; version: number } }>(
+    paymentPath,
+    { schema: { params: paymentParams, body: paymentCorrectionBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { reason, version, ...fields } = request.body
+        return paymentResponse(
+          reply,
+          await changePayment(client, account.id, request.params.id, {
+            kind: 'correct',
+            id: request.params.paymentId.toLowerCase(),
+            fields,
+            reason,
+            version,
+          }),
+          200,
+        )
+      }),
+  )
+
+  app.post<{ Params: PaymentParams; Body: RefundFields }>(
+    paymentPath + '/refunds',
+    { schema: { params: paymentParams, body: paymentRefundBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) =>
+        paymentResponse(
+          reply,
+          await changePayment(client, account.id, request.params.id, {
+            kind: 'refund',
+            id: request.params.paymentId.toLowerCase(),
+            refund: request.body,
+          }),
+          201,
+        ),
+      ),
+  )
+
+  app.post<{ Params: PaymentParams; Body: { reason: string; version: number } }>(
+    paymentPath + '/void',
+    { schema: { params: paymentParams, body: paymentVoidBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) =>
+        paymentResponse(
+          reply,
+          await changePayment(client, account.id, request.params.id, {
+            kind: 'void',
+            id: request.params.paymentId.toLowerCase(),
+            ...request.body,
+          }),
+          200,
+        ),
+      ),
   )
 
   app.get('/settings', (request, reply) =>

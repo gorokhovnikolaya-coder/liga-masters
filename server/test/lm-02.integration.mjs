@@ -147,6 +147,7 @@ test('12а. Привязка доступна в двух каналах, мен
   const activated = await update({ verified: true, status: 'active' })
   assert.equal(activated.statusCode, 200, activated.body)
   assert.match((await sendTelegram(1001, '/master')).text, /Меню мастера/)
+  assert.match((await sendTelegram(1001, '/subscription')).text, /Доступна пробная заявка/)
   assert.match((await sendTelegram(1001, '/client')).text, /Лига мастеров/)
   assert.match((await sendTelegram(1001, '/week 1 09:00-18:00')).text, /Сохранено/)
   assert.match((await sendTelegram(1001, '/date 2026-12-07 off')).text, /Сохранено/)
@@ -184,6 +185,14 @@ test('12а. Привязка доступна в двух каналах, мен
     (await sendTest('other-channel-user', { kind: 'text', text: '/master' })).text,
     /Меню мастера/,
   )
+  const telegramSubscription = await sendTelegram(1001, '/subscription')
+  assert.match(telegramSubscription.text, /недоступно/)
+  const testSubscription = await sendTest('other-channel-user', {
+    kind: 'text',
+    text: '/subscription',
+  })
+  assert.match(testSubscription.text, /Доступна пробная заявка/)
+  assert.match(testSubscription.text, /обратитесь к администратору/)
 })
 
 test('12б. Два пользователя одновременно предъявляют приглашение, привязка создаётся один раз', async () => {

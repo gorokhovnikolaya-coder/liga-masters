@@ -7,6 +7,8 @@ import {
   saveMasterContact,
 } from '../masters/index.ts'
 import { formatIntervals, isCalendarDate, isWeekday, parseIntervals } from '../schedule/index.ts'
+import { subscriptionAccessLabels } from '../subscriptions/constants.ts'
+import { formatSubscriptionTime, readMasterAccess } from '../subscriptions/index.ts'
 import {
   clientMenuLabel,
   dayOff,
@@ -22,6 +24,9 @@ import {
   masterUnavailable,
   profileHelpLabel,
   scheduleLabel,
+  subscriptionLabel,
+  subscriptionPaidUntil,
+  subscriptionRenewalHelp,
   weekdayLabels,
   weekdayScheduleApplies,
 } from './constants.ts'
@@ -31,6 +36,7 @@ const clientButton = { label: clientMenuLabel, value: '/client' }
 const masterButton = { label: masterMenuLabel, value: '/master' }
 const masterButtons = [
   { label: scheduleLabel, value: '/schedule' },
+  { label: subscriptionLabel, value: '/subscription' },
   { label: profileHelpLabel, value: '/profile' },
   clientButton,
 ]
@@ -65,7 +71,16 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   }
 
   if (
-    !['/master', '/schedule', '/week', '/date', '/profile', '/name', '/contact'].includes(command)
+    ![
+      '/master',
+      '/schedule',
+      '/week',
+      '/date',
+      '/profile',
+      '/name',
+      '/contact',
+      '/subscription',
+    ].includes(command)
   ) {
     return { text: startDialogPrompt }
   }
@@ -77,6 +92,15 @@ export const onboardingConversation: ConversationHandler = async (client, contex
 
   if (command === '/master') {
     return { text: masterMenuTitle, buttons: masterButtons }
+  }
+  if (command === '/subscription') {
+    const access = await readMasterAccess(client, master.id)
+    const details = [subscriptionAccessLabels[access.status]]
+    if (access.status === 'subscription_active') {
+      details.push(subscriptionPaidUntil + ' ' + formatSubscriptionTime(access.paidUntil))
+    }
+    details.push(subscriptionRenewalHelp)
+    return { text: details.join('\n'), buttons: masterButtons }
   }
   if (command === '/profile') {
     return { text: masterProfileHelp, buttons: masterButtons }
