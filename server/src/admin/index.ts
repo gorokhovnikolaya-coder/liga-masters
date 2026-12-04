@@ -31,6 +31,17 @@ import {
 } from '../price/index.ts'
 import type { PriceFields } from '../price/types.ts'
 import {
+  applyIntervention,
+  interventionActions,
+  type Intervention,
+} from '../requests/interventions.ts'
+import {
+  listRegistry,
+  readMasterRequestHistory,
+  readRegistryRequest,
+  type RequestFilters,
+} from '../requests/registry.ts'
+import {
   changePayment,
   formatSubscriptionTime,
   readSubscription,
@@ -40,12 +51,14 @@ import {
 import {
   idParams,
   invitationBody,
+  interventionBody,
   loginBody,
   masterBody,
   masterUpdateBody,
   objectSchema,
   priceDraftBody,
   priceVersionParams,
+  registryQuery,
   publishPriceBody,
   paymentParams,
   paymentBody,
@@ -225,6 +238,55 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
         },
         true,
       ),
+  )
+
+  app.get<{ Querystring: RequestFilters }>(
+    '/requests',
+    { schema: { querystring: registryQuery } },
+    (request, reply) => withStaff(request, reply, (client) => listRegistry(client, request.query)),
+  )
+
+  app.get<{ Params: IdParam }>(
+    '/requests/:id',
+    { schema: { params: idParams } },
+    (request, reply) =>
+      withStaff(request, reply, async (client) => {
+        const detail = await readRegistryRequest(client, request.params.id)
+        if (!detail) {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        return detail
+      }),
+  )
+
+  app.post<{ Params: IdParam; Body: Intervention }>(
+    '/requests/:id/actions',
+    { schema: { params: idParams, body: interventionBody(interventionActions) } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const result = await applyIntervention(client, account.id, request.params.id, request.body)
+        if (result === 'saved') {
+          return { id: request.params.id }
+        }
+        if (result === 'missing') {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        if (result === 'invalid') {
+          reply.code(400)
+          return { error: invalidRequestMessage }
+        }
+        reply.code(409)
+        return { error: adminConflict }
+      }),
+  )
+
+  app.get<{ Params: IdParam }>(
+    '/masters/:id/requests',
+    { schema: { params: idParams } },
+    (request, reply) =>
+      withStaff(request, reply, (client) => readMasterRequestHistory(client, request.params.id)),
   )
 
   app.get('/masters', (request, reply) => withStaff(request, reply, listMasters))

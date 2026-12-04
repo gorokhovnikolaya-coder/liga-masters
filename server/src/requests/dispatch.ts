@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { readPilotSettings } from '../admin/settings.ts'
 import { enqueueJob, type DeliveryPayload, type JobPayloads } from '../jobs/store.ts'
@@ -13,10 +14,13 @@ import {
   notifyRequest,
   readOffer,
   startSearch,
+  validConsent,
+  type ExternalConsent,
   type AssignmentRequest,
   type Offer,
 } from './assignment-store.ts'
 import { readAvailableStarts } from './availability.ts'
+import { renderProposedChange } from './changes.ts'
 import { assignmentText as copy, requestStatusLabels, requestText } from './constants.ts'
 import { formatRequestEstimate, formatVisitTime } from './messages.ts'
 import { renderVisit, visitButton, visitsButton } from './visits.ts'
@@ -50,23 +54,42 @@ async function checkAvailability(
   request: AssignmentRequest,
   masterId: string,
   route: ChannelRoute,
+  settings?: Awaited<ReturnType<typeof readPilotSettings>>,
 ) {
-  const { rows } = await client.query<{ deliverable: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM channel_accounts a JOIN dialogs d ON d.account_id = a.id
-       WHERE a.user_id = m.user_id AND a.channel = $2 AND d.bot_id = $3 AND d.destination_id = $4
-     ) AS deliverable FROM master_profiles m WHERE id = $1 AND status = 'active'`,
-    [masterId, route.channel, route.botId, route.destinationId],
+  const specialization =
+    request.estimate.kind === 'works'
+      ? request.estimate.lines.map((line) => line.specialization)
+      : []
+  const diagnostic = request.estimate.kind === 'diagnostic' ? request.estimate.category.code : null
+  const { rows } = await client.query<{ cause: string | null }>(
+    `SELECT CASE
+       WHEN m.status <> 'active' OR NOT EXISTS (
+         SELECT 1 FROM channel_accounts a JOIN dialogs d ON d.account_id = a.id
+         WHERE a.user_id = m.user_id AND a.channel = $2 AND d.bot_id = $3 AND d.destination_id = $4
+       ) THEN 'master_unavailable'
+       WHEN NOT ($5 = ANY(m.zones)) THEN 'zone_unavailable'
+       WHEN NOT (m.specializations @> $6::text[]) THEN 'specialization_unavailable'
+       WHEN $7::text IS NOT NULL AND NOT (m.diagnostic AND $7 = ANY(m.categories)) THEN 'diagnostic_unavailable'
+     END AS cause FROM master_profiles m WHERE id = $1`,
+    [
+      masterId,
+      route.channel,
+      route.botId,
+      route.destinationId,
+      request.zone,
+      specialization,
+      diagnostic,
+    ],
   )
-  if (!rows[0]?.deliverable) {
-    return 'master_unavailable'
+  if (!rows[0] || rows[0].cause) {
+    return rows[0]?.cause ?? 'master_unavailable'
   }
   if (
     request.startsAt &&
     (
       await readAvailableStarts(
         client,
-        await readPilotSettings(client),
+        settings ?? (await readPilotSettings(client)),
         request.estimate,
         request.zone,
         { at: request.startsAt.getTime(), masterId },
@@ -183,20 +206,28 @@ export async function answerOffer(
     const text =
       cause === 'master_unavailable'
         ? copy.masterUnavailable
-        : cause === 'slot_unavailable'
-          ? copy.slotUnavailable
-          : copy.accessUnavailable
+        : cause === 'access_unavailable' || !cause
+          ? copy.accessUnavailable
+          : copy.slotUnavailable
     return { text }
   }
+  await finishOffer(client, request, offer, 'accepted', 'master_accepted', userId)
+  await confirmAssignment(client, request, offer, replyRoute)
+}
+
+async function confirmAssignment(
+  client: PoolClient,
+  request: AssignmentRequest,
+  offer: Pick<Offer, 'id' | 'masterId' | 'attemptId' | 'endsAt'>,
+  replyRoute: ChannelRoute,
+) {
   if (!request.startsAt) {
     throw new Error('Offer has no visit time')
   }
-
-  await finishOffer(client, request, offer, 'accepted', 'master_accepted', userId)
   await client.query(
     `UPDATE service_requests SET status = 'confirmed', master_id = $2, assignment_id = $3,
-       booked_until = $4, version = version + 1 WHERE id = $1`,
-    [request.id, offer.masterId, offer.id, offer.endsAt],
+       booked_until = $4, search_id = $5, version = version + 1 WHERE id = $1`,
+    [request.id, offer.masterId, offer.id, offer.endsAt, offer.attemptId],
   )
   const master = await client.query<{ name: string }>(
     'SELECT name FROM master_profiles WHERE id = $1',
@@ -217,6 +248,152 @@ export async function answerOffer(
     buttons: [visitButton(copy.openVisit, 'o', offer.id)],
   }
   await notifyRequest(client, request, message, replyRoute)
+}
+
+async function queueOffer(
+  client: PoolClient,
+  request: AssignmentRequest,
+  attemptId: string,
+  masterId: string,
+  route: ChannelRoute,
+  settings: Awaited<ReturnType<typeof readPilotSettings>>,
+  source: Offer['source'],
+) {
+  if (!request.startsAt) {
+    throw new Error('Offer has no visit time')
+  }
+  const endsAt = new Date(request.startsAt.getTime() + request.estimate.minutes * 60_000)
+  const { rows: offers } = await client.query<{ id: string }>(
+    `INSERT INTO request_offers (request_id, attempt_id, master_id, route, starts_at, ends_at, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [request.id, attemptId, masterId, route, request.startsAt, endsAt, source],
+  )
+  const offerId = offers[0].id
+  const zone = settings.zones.find(({ code }) => code === request.zone)?.name ?? request.zone
+  await enqueueJob(client, {
+    kind: 'deliver_message',
+    payload: {
+      requestId: request.id,
+      offerId,
+      route,
+      message: {
+        text: [
+          requestText.request + request.number,
+          zone + ' · ' + formatVisitTime(request.startsAt),
+          formatRequestEstimate(request.estimate),
+          copy.responseTime,
+        ].join('\n'),
+        buttons: [
+          { label: copy.accept, value: '/offer a ' + offerId },
+          { label: copy.decline, value: '/offer d ' + offerId },
+        ],
+      },
+    },
+  })
+  await enqueueJob(client, {
+    kind: 'expire_offer',
+    payload: { offerId },
+    availableAt: request.startsAt,
+  })
+}
+
+async function readCandidateRoute(client: PoolClient, masterId: string) {
+  const { rows } = await client.query<ChannelRoute>(
+    `SELECT a.channel, d.bot_id AS "botId", d.destination_id AS "destinationId"
+     FROM master_profiles m JOIN channel_accounts a ON a.user_id = m.user_id
+     JOIN dialogs d ON d.account_id = a.id
+     WHERE m.id = $1 AND d.destination_id <> ''
+     ORDER BY d.updated_at DESC, a.channel, d.bot_id LIMIT 1`,
+    [masterId],
+  )
+  return rows.at(0)
+}
+
+export async function readCandidateStatus(
+  client: PoolClient,
+  request: AssignmentRequest,
+  masterId: string,
+  settings: Awaited<ReturnType<typeof readPilotSettings>>,
+) {
+  const route = await readCandidateRoute(client, masterId)
+  if (!route) {
+    return 'master_unavailable'
+  }
+  return (await checkAvailability(client, request, masterId, route, settings)) ?? 'eligible'
+}
+
+export async function sendManualOffer(
+  client: PoolClient,
+  request: AssignmentRequest,
+  masterId: string,
+  consent?: ExternalConsent,
+) {
+  if (!request.startsAt || !request.attemptId || !request.paused) {
+    return false
+  }
+  const {
+    rows: [state],
+  } = await client.query<{ openId: string | null; tried: boolean }>(
+    `SELECT
+       (SELECT id FROM request_offers WHERE request_id = $1 AND status IN ('sending', 'active')) AS "openId",
+       EXISTS (SELECT 1 FROM request_offers WHERE request_id = $1 AND attempt_id = $2 AND master_id = $3) AS tried`,
+    [request.id, request.attemptId, masterId],
+  )
+  const open = state.openId ? await readOffer(client, state.openId) : undefined
+  if (
+    (open &&
+      (!consent ||
+        open.masterId !== masterId ||
+        open.source !== 'manual' ||
+        open.attemptId !== request.attemptId ||
+        expired(request, open))) ||
+    (state.tried && !consent)
+  ) {
+    return false
+  }
+
+  await client.query('SELECT id FROM master_profiles WHERE id = $1 FOR UPDATE', [masterId])
+  const route = open?.route ?? (await readCandidateRoute(client, masterId))
+  const settings = await readPilotSettings(client)
+  if (!route || (await checkAvailability(client, request, masterId, route, settings))) {
+    return false
+  }
+  if (!consent) {
+    await queueOffer(client, request, request.attemptId, masterId, route, settings, 'manual')
+    return true
+  }
+  if (!validConsent(consent) || Date.parse(consent.at) >= request.startsAt.getTime()) {
+    return false
+  }
+
+  const id = open?.id ?? randomUUID()
+  const attemptId = open?.attemptId ?? (state.tried ? randomUUID() : request.attemptId)
+  const endsAt =
+    open?.endsAt ?? new Date(request.startsAt.getTime() + request.estimate.minutes * 60_000)
+  if (
+    request.startsAt.getTime() <= Date.now() ||
+    (open && expired(request, open)) ||
+    (await authorizeAssignment(client, masterId, id)) === 'denied'
+  ) {
+    return false
+  }
+  if (open) {
+    await client.query(
+      `UPDATE request_offers SET status = 'accepted', closed_at = clock_timestamp(),
+         close_reason = 'external_consent', consent = $2 WHERE id = $1`,
+      [id, consent],
+    )
+  } else {
+    await client.query(
+      `INSERT INTO request_offers
+         (id, request_id, attempt_id, master_id, route, starts_at, ends_at, source,
+          status, closed_at, close_reason, consent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'manual', 'accepted', clock_timestamp(), 'external_consent', $8)`,
+      [id, request.id, attemptId, masterId, route, request.startsAt, endsAt, consent],
+    )
+  }
+  await confirmAssignment(client, request, { id, masterId, attemptId, endsAt }, route)
+  return true
 }
 
 export function createDispatchHandlers(adapters: ChannelAdapter[]) {
@@ -268,39 +445,7 @@ export function createDispatchHandlers(adapters: ChannelAdapter[]) {
         if (!slots.length) {
           continue
         }
-        const endsAt = new Date(request.startsAt.getTime() + request.estimate.minutes * 60_000)
-        const { rows: offers } = await client.query<{ id: string }>(
-          `INSERT INTO request_offers (request_id, attempt_id, master_id, route, starts_at, ends_at)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-          [request.id, attemptId, masterId, route, request.startsAt, endsAt],
-        )
-        const offerId = offers[0].id
-        const zone = settings.zones.find(({ code }) => code === request.zone)?.name ?? request.zone
-        await enqueueJob(client, {
-          kind: 'deliver_message',
-          payload: {
-            requestId: request.id,
-            offerId,
-            route,
-            message: {
-              text: [
-                requestText.request + request.number,
-                zone + ' · ' + formatVisitTime(request.startsAt),
-                formatRequestEstimate(request.estimate),
-                copy.responseTime,
-              ].join('\n'),
-              buttons: [
-                { label: copy.accept, value: '/offer a ' + offerId },
-                { label: copy.decline, value: '/offer d ' + offerId },
-              ],
-            },
-          },
-        })
-        await enqueueJob(client, {
-          kind: 'expire_offer',
-          payload: { offerId },
-          availableAt: request.startsAt,
-        })
+        await queueOffer(client, request, attemptId, masterId, route, settings, 'automatic')
         return
       }
     }
@@ -337,6 +482,13 @@ export function createDispatchHandlers(adapters: ChannelAdapter[]) {
         await finishOffer(client, request, offer, 'revoked', cause)
         return
       }
+    }
+    if (payload.requestChange && payload.requestId) {
+      const current = await lockAssignmentRequest(client, payload.requestId)
+      if (current?.version === payload.requestVersion && current?.proposedChange) {
+        return renderProposedChange(current, current.proposedChange)
+      }
+      return
     }
     if (payload.visit && payload.requestId) {
       return renderVisit(client, payload.visit.assignmentId, payload.visit.userId)

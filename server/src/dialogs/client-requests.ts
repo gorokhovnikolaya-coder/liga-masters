@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { readPilotSettings } from '../admin/settings.ts'
 import type { ChannelMessage } from '../messaging/types.ts'
 import { readAvailableStarts } from '../requests/availability.ts'
+import { answerRequestChanges, describeRequestChanges } from '../requests/changes.ts'
 import { requestStatusLabels, requestText as copy } from '../requests/constants.ts'
 import {
   cancelRequest,
@@ -24,7 +25,7 @@ function requestButton(label: string, operation: string, request: ServiceRequest
 }
 
 export function requestCard(request: ServiceRequest, notice?: string): ChannelMessage {
-  const { status, startsAt, proposedAt, masterName } = request
+  const { status, startsAt, proposedAt, masterName, proposedChange } = request
   const confirmed = status === 'confirmed' || status === 'completed'
   return {
     text: [
@@ -40,13 +41,22 @@ export function requestCard(request: ServiceRequest, notice?: string): ChannelMe
           : copy.noTime),
       confirmed && masterName ? copy.master + ': ' + masterName : '',
       formatRequestEstimate(request.estimate),
-      proposedAt ? copy.proposedTime + ': ' + formatVisitTime(proposedAt) : '',
+      ...(proposedChange ? [copy.changesProposed, ...describeRequestChanges(proposedChange)] : []),
+      !proposedChange && proposedAt ? copy.proposedTime + ': ' + formatVisitTime(proposedAt) : '',
     ]
       .filter(Boolean)
       .join('\n'),
     buttons: [
-      ...(status === 'waiting_time' ? [requestButton(copy.chooseTime, 't', request)] : []),
-      ...(proposedAt && status === 'confirmed'
+      ...(proposedChange
+        ? [
+            requestButton(copy.confirmChanges, 'y', request),
+            requestButton(copy.rejectChanges, 'n', request),
+          ]
+        : []),
+      ...(!proposedChange && status === 'waiting_time'
+        ? [requestButton(copy.chooseTime, 't', request)]
+        : []),
+      ...(!proposedChange && proposedAt && status === 'confirmed'
         ? [requestButton(copy.confirmMove, 'm', request)]
         : []),
       ...(status === 'completed' || status === 'cancelled'
@@ -142,6 +152,20 @@ export async function handleClientRequests(
   if (operation === 'x') {
     await cancelRequest(client, request, userId)
     return requestCard((await readClientRequest(client, userId, id)) ?? request)
+  }
+  if ((operation === 'y' || operation === 'n') && request.proposedChange) {
+    const updated = await answerRequestChanges(
+      client,
+      id,
+      request.version,
+      userId,
+      operation === 'y',
+    )
+    const latest = (await readClientRequest(client, userId, id)) ?? request
+    return requestCard(
+      latest,
+      updated || latest.version !== request.version ? undefined : copy.timeUnavailable,
+    )
   }
   if (operation === 'm' && request.status === 'confirmed' && request.proposedAt) {
     const settings = await readPilotSettings(client, true)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { hashPassword } from '../src/admin/staff.ts'
 import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { createApp } from '../src/app.ts'
@@ -568,4 +569,228 @@ test('Сценарии 2 и 4: проверка расписания перед 
   assert.equal((await offers(nextId))[0].close_reason, 'access_unavailable')
   assert.equal((await request(nextId)).booked_until, null)
   assert.match(messages('unavailable-master').at(-1).text, /подписка или свободное пробное право/)
+})
+
+test('Сценарии 9 и 10: реестр защищён, фильтрует открытые заявки и показывает ошибку доставки', async () => {
+  await isolate()
+  const master = await addMaster('registry-master')
+  const id = await addRequest('registry-client')
+  await drain()
+  const saved = await request(id)
+  await pool.query(
+    "UPDATE request_offers SET delivery_error = 'test_failure' WHERE request_id = $1",
+    [id],
+  )
+  const app = createApp({ pool })
+  try {
+    const path = '/api/v1/admin/requests'
+    assert.equal((await app.inject(path)).statusCode, 401)
+    const cookie = await signInAdmin(app)
+    const response = await app.inject({
+      url: path + '?number=' + saved.number + '&masterId=' + master.id + '&zone=center',
+      headers: { cookie },
+    })
+    assert.equal(response.statusCode, 200)
+    assert.deepEqual(
+      response.json().entries.map((entry) => entry.id),
+      [id],
+    )
+    const detail = await app.inject({ url: path + '/' + id, headers: { cookie } })
+    assert.equal(detail.statusCode, 200)
+    assert.equal(detail.json().offers[0].deliveryError, 'test_failure')
+    assert.equal(detail.json().request.estimate.version, 1)
+  } finally {
+    await app.close()
+  }
+})
+
+async function signInAdmin(app) {
+  const password = 'registry-password'
+  await pool.query("UPDATE staff SET password_hash = $1 WHERE username = 'owner'", [
+    await hashPassword(password),
+  ])
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/v1/admin/login',
+    payload: { username: 'owner', password },
+  })
+  assert.equal(login.statusCode, 200)
+  return login.cookies[0].name + '=' + login.cookies[0].value
+}
+
+test('Сценарии 5, 16а и 16б: пауза, ручное предложение, отзыв и внешнее согласие', async () => {
+  await isolate()
+  const masters = await Promise.all(
+    ['one', 'two', 'three'].map((name) => addMaster('manual-' + name, { paid: true })),
+  )
+  const id = await addRequest('manual-client')
+  await drain()
+  const app = createApp({ pool })
+  try {
+    const cookie = await signInAdmin(app)
+    const url = '/api/v1/admin/requests/' + id
+    const read = async () => (await app.inject({ url, headers: { cookie } })).json()
+    const change = (action, version, fields = {}) =>
+      app.inject({
+        method: 'POST',
+        url: url + '/actions',
+        headers: { cookie },
+        payload: { action, version, reason: 'Проверка', ...fields },
+      })
+    let detail = await read()
+    const automatic = detail.offers[0]
+    const [manual, external] = masters.filter(({ id }) => id !== automatic.masterId)
+    assert.equal((await change('pause', detail.request.version)).statusCode, 200)
+    assert.equal((await change('resume', detail.request.version)).statusCode, 409)
+    await drain()
+    detail = await read()
+    assert.equal(detail.offers.length, 1)
+    assert.equal(detail.offers[0].status, 'revoked')
+    assert.equal(
+      (await change('offer', detail.request.version, { masterId: manual.id })).statusCode,
+      200,
+    )
+    await drain()
+    detail = await read()
+    const manualOffer = detail.offers[0]
+    assert.equal(manualOffer.source, 'manual')
+    assert.equal(manualOffer.status, 'active')
+    assert.equal(
+      (await change('revoke', detail.request.version, { offerId: manualOffer.id })).statusCode,
+      200,
+    )
+    await drain()
+    detail = await read()
+    assert.equal((await change('resume', detail.request.version)).statusCode, 200)
+    await drain()
+    detail = await read()
+    assert.equal(detail.offers[0].masterId, external.id)
+    assert.equal(detail.offers[0].attemptId, automatic.attemptId)
+    assert.equal((await change('pause', detail.request.version)).statusCode, 200)
+    detail = await read()
+    const fields = {
+      masterId: external.id,
+      consent: { method: 'По телефону', at: new Date().toISOString() },
+    }
+    const responses = await Promise.all([
+      change('accept', detail.request.version, fields),
+      change('accept', detail.request.version, fields),
+    ])
+    assert.deepEqual(responses.map((response) => response.statusCode).sort(), [200, 409])
+    detail = await read()
+    assert.equal(detail.request.status, 'confirmed')
+    assert.equal(detail.request.masterId, external.id)
+    assert.equal(detail.offers[0].consent.method, 'По телефону')
+    assert.equal(detail.history.length, 6)
+  } finally {
+    await app.close()
+  }
+})
+
+test('Сценарии 6а и 8г: клиент согласует перенос и новую оценку до повторного предложения', async () => {
+  await isolate()
+  const master = await addMaster('move-admin-master')
+  const id = await addRequest('move-admin-client')
+  await drain()
+  await send('move-admin-master', button('move-admin-master', /^Принять$/))
+  await drain()
+  const original = await request(id)
+  const app = createApp({ pool })
+  try {
+    const cookie = await signInAdmin(app)
+    const url = '/api/v1/admin/requests/' + id
+    const startsAt = new Date(start.getTime() + 60 * 60_000).toISOString()
+    const result = await app.inject({
+      method: 'POST',
+      url: url + '/actions',
+      headers: { cookie },
+      payload: {
+        action: 'revise',
+        version: original.version,
+        reason: 'По просьбе клиента',
+        changes: { startsAt, priceMin: 70000, priceMax: 80000 },
+      },
+    })
+    assert.equal(result.statusCode, 200)
+    await drain()
+    assert.equal((await request(id)).assignment_id, original.assignment_id)
+    assert.equal((await request(id)).estimate.adjustedPrice, undefined)
+    await send('move-admin-client', button('move-admin-client', /^Подтвердить изменения$/))
+    await drain()
+    const updated = await request(id)
+    assert.equal(updated.status, 'waiting_assignment')
+    assert.equal(updated.assignment_id, null)
+    assert.equal(updated.starts_at.toISOString(), startsAt)
+    assert.deepEqual(updated.estimate.adjustedPrice, { min: 70000, max: 80000 })
+    await send('move-admin-master', button('move-admin-master', /^Принять$/))
+    await drain()
+    const confirmed = await request(id)
+    assert.equal(confirmed.status, 'confirmed')
+    assert.equal(confirmed.master_id, master.id)
+    assert.notEqual(confirmed.assignment_id, original.assignment_id)
+    const detail = (await app.inject({ url, headers: { cookie } })).json()
+    assert.equal(detail.estimates.length, 2)
+    assert.equal(detail.estimates[0].estimate.adjustedPrice, undefined)
+  } finally {
+    await app.close()
+  }
+})
+
+test('Сценарии 5 и 10: закрытие визита проверяет доступ и версию, исправление сохраняется в истории мастера', async () => {
+  await isolate()
+  const master = await addMaster('completion-admin-master')
+  const id = await addRequest('completion-admin-client')
+  await drain()
+  await send('completion-admin-master', button('completion-admin-master', /^Принять$/))
+  await drain()
+  const original = await request(id)
+  const app = createApp({ pool })
+  try {
+    const cookie = await signInAdmin(app)
+    const url = '/api/v1/admin/requests/' + id + '/actions'
+    const complete = {
+      action: 'complete',
+      version: original.version,
+      reason: 'Результат уточнён у клиента',
+      result: { price: 180000, paid: true, termsChanged: true },
+    }
+    const change = (payload, headers = { cookie }) =>
+      app.inject({ url, method: 'POST', headers, payload })
+    assert.equal((await change(complete, {})).statusCode, 401)
+    assert.equal((await change(complete)).statusCode, 409)
+    await pool.query(
+      "UPDATE service_requests SET starts_at = now() - interval '1 minute' WHERE id = $1",
+      [id],
+    )
+    const completed = await Promise.all([change(complete), change(complete)])
+    assert.deepEqual(completed.map(({ statusCode }) => statusCode).sort(), [200, 409])
+    const saved = await request(id)
+    assert.equal(saved.status, 'completed')
+    const correction = {
+      ...complete,
+      action: 'correct_result',
+      version: saved.version,
+      result: { price: 190000, paid: false, termsChanged: false },
+    }
+    assert.equal((await change(correction)).statusCode, 200)
+    assert.deepEqual((await request(id)).visit_result, {
+      price: 190000,
+      paid: false,
+      termsChanged: true,
+    })
+    const history = await app.inject({
+      url: '/api/v1/admin/masters/' + master.id + '/requests',
+      headers: { cookie },
+    })
+    assert.equal(history.json().offers[0].visitOutcome, 'completed')
+    const trial = await pool.query('SELECT outcome FROM master_trials WHERE assignment_id = $1', [
+      original.assignment_id,
+    ])
+    assert.equal(trial.rows[0].outcome, 'completed')
+    await drain()
+    const detail = await app.inject({ url: url.replace(/\/actions$/, ''), headers: { cookie } })
+    assert.ok(detail.json().notifications.some((notice) => notice.client && !notice.reason))
+  } finally {
+    await app.close()
+  }
 })

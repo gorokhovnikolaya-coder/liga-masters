@@ -7,6 +7,8 @@ export interface DeliveryPayload {
   message?: ChannelMessage
   requestId?: string
   offerId?: string
+  requestChange?: true
+  requestRecipient?: 'client' | 'master'
   requestVersion?: number
   visit?: { assignmentId: string; userId: string }
 }
@@ -96,7 +98,10 @@ export async function recordDelivery(pool: Pool, job: ClaimedJob, outcome: Deliv
 
 export async function completeJob(client: PoolClient, job: ClaimedJob) {
   await client.query(
-    `UPDATE jobs SET status = 'completed', finished_at = now(), payload = '{}',
+    `UPDATE jobs SET status = 'completed', finished_at = now(),
+       payload = CASE WHEN delivery_outcome->'result'->>'status' = 'sent' AND payload ? 'requestRecipient'
+         THEN jsonb_build_object('requestId', payload->>'requestId', 'requestRecipient', payload->>'requestRecipient')
+         ELSE '{}'::jsonb END,
        lease_token = NULL, lease_until = NULL, last_error = NULL
      WHERE id = $1 AND lease_token = $2`,
     [job.id, job.leaseToken],

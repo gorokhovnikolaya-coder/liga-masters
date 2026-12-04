@@ -8,7 +8,7 @@ export type EstimateSelection =
   | { kind: 'works'; works: { id: string; quantity?: number }[] }
   | { kind: 'diagnostic'; category: string }
 
-export type Estimate = NonNullable<ReturnType<typeof calculateEstimate>>
+export type Estimate = NonNullable<ReturnType<typeof calculateEstimate>> & { adjustedPrice?: Range }
 
 function sumRange(first: Range, second: Range): Range {
   return { min: first.min + second.min, max: first.max + second.max }
