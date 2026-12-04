@@ -24,9 +24,9 @@ export interface PilotSettings {
   diagnosticTerms: string
 }
 
-export async function readPilotSettings(client: PoolClient, lockForPublication = false) {
+export async function readPilotSettings(client: PoolClient, lock = false) {
   const { rows } = await client.query<{ data: PilotSettings; version: number }>(
-    'SELECT data, version FROM pilot_settings' + (lockForPublication ? ' FOR SHARE' : ''),
+    'SELECT data, version FROM pilot_settings' + (lock ? ' FOR SHARE' : ''),
   )
   return { ...rows[0].data, version: rows[0].version }
 }
