@@ -1,10 +1,111 @@
-import type { FastifyPluginAsync } from 'fastify'
-import type { Pool } from 'pg'
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
+import type { Pool, PoolClient } from 'pg'
+import { recordOperation } from '../audit.ts'
+import {
+  adminCannotDisableSelf,
+  adminConflict,
+  adminRecordMissing,
+  invalidRequestMessage,
+  staffSignInRejected,
+  staffSignInRequired,
+  webhookAccessDeniedMessage,
+} from '../constants.ts'
+import { inTransaction } from '../db.ts'
+import {
+  createMaster,
+  issueInvitation,
+  listMasters,
+  readMaster,
+  revokeInvitation,
+  updateMaster,
+  type MasterFields,
+} from '../masters/index.ts'
+import {
+  idParams,
+  invitationBody,
+  loginBody,
+  masterBody,
+  masterUpdateBody,
+  objectSchema,
+  settingsBody,
+  staffBody,
+} from './schemas.ts'
+import {
+  normalizePilotSettings,
+  readPilotSettings,
+  updatePilotSettings,
+  type PilotSettings,
+} from './settings.ts'
+import {
+  addStaff,
+  disableStaff,
+  endStaffSession,
+  hashPassword,
+  readStaffSession,
+  sessionLifetimeSeconds,
+  signInStaff,
+  type StaffAccount,
+  type StaffCredentials,
+} from './staff.ts'
+
+const sessionCookie = 'liga_session'
+const cookieAttributes = 'Path=/api/v1/admin; HttpOnly; SameSite=Strict'
+const cookieSecurity = process.env.NODE_ENV === 'production' ? '; Secure' : ''
+interface AuditEntry {
+  id: string
+  actor: string
+  action: string
+  targetId: string | null
+  changes: Record<string, unknown>
+  at: Date
+}
+
+type IdParam = { id: string }
+
+function sessionToken(request: FastifyRequest) {
+  return new RegExp(`(?:^|; *)${sessionCookie}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(
+    request.headers.cookie ?? '',
+  )?.[1]
+}
 
 export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool }) => {
-  app.get('/status', async (_request, reply) => {
-    reply.header('Cache-Control', 'no-store')
+  async function withStaff<T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    action: (client: PoolClient, account: StaffAccount) => Promise<T>,
+    serializeDisables = false,
+  ) {
+    const token = sessionToken(request)
+    if (!token) {
+      return reply.code(401).send({ error: staffSignInRequired })
+    }
 
+    const transaction = await inTransaction(pool, async (client) => {
+      if (serializeDisables) {
+        // Два сотрудника могут одновременно попытаться отключить друг друга.
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('liga.staff.disable')::bigint)")
+      }
+      const account = await readStaffSession(client, token)
+      if (account) {
+        return { result: await action(client, account) }
+      }
+    })
+
+    if (!transaction) {
+      return reply.code(401).send({ error: staffSignInRequired })
+    }
+    return transaction.result
+  }
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const site = request.headers['sec-fetch-site']
+    if (request.method !== 'GET' && site && site !== 'same-origin' && site !== 'none') {
+      await reply.code(403).send({ error: webhookAccessDeniedMessage })
+    }
+  })
+
+  app.get('/status', async (_request, reply) => {
     try {
       await pool.query('SELECT 1')
       return { status: 'ready' }
@@ -12,4 +113,218 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
       return reply.code(503).send({ status: 'unavailable' })
     }
   })
+
+  app.post<{ Body: StaffCredentials }>(
+    '/login',
+    { schema: { body: loginBody } },
+    async (request, reply) => {
+      const session = await signInStaff(pool, request.body)
+      if (!session) {
+        return reply.code(401).send({ error: staffSignInRejected })
+      }
+
+      return reply
+        .header(
+          'Set-Cookie',
+          `${sessionCookie}=${session.token}; ${cookieAttributes}; Max-Age=${sessionLifetimeSeconds}${cookieSecurity}`,
+        )
+        .send(session.account)
+    },
+  )
+
+  app.post('/logout', async (request, reply) => {
+    const token = sessionToken(request)
+    if (token) {
+      await inTransaction(pool, (client) => endStaffSession(client, token))
+    }
+    return reply
+      .header('Set-Cookie', `${sessionCookie}=; ${cookieAttributes}; Max-Age=0${cookieSecurity}`)
+      .code(204)
+      .send()
+  })
+
+  app.get('/session', (request, reply) =>
+    withStaff(request, reply, async (_client, account) => account),
+  )
+  app.get('/staff', (request, reply) =>
+    withStaff(
+      request,
+      reply,
+      async (client) =>
+        (
+          await client.query<StaffAccount>(
+            'SELECT id, username, enabled FROM staff ORDER BY username',
+          )
+        ).rows,
+    ),
+  )
+
+  app.post<{ Body: StaffCredentials }>(
+    '/staff',
+    { schema: { body: staffBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { username, password } = request.body
+        const created = await addStaff(client, username, await hashPassword(password))
+        if (!created) {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        await recordOperation(client, { staffId: account.id }, 'staff.created', created.id, {
+          username,
+        })
+        reply.code(201)
+        return created
+      }),
+  )
+
+  app.delete<{ Params: IdParam }>(
+    '/staff/:id',
+    { schema: { params: idParams } },
+    (request, reply) =>
+      withStaff(
+        request,
+        reply,
+        async (client, account) => {
+          const { id } = request.params
+          if (id.toLowerCase() === account.id) {
+            reply.code(409)
+            return { error: adminCannotDisableSelf }
+          }
+          if (await disableStaff(client, id)) {
+            await recordOperation(client, { staffId: account.id }, 'staff.disabled', id, {
+              enabled: false,
+            })
+          }
+          reply.code(204)
+        },
+        true,
+      ),
+  )
+
+  app.get('/masters', (request, reply) => withStaff(request, reply, listMasters))
+  app.get<{ Params: IdParam }>('/masters/:id', { schema: { params: idParams } }, (request, reply) =>
+    withStaff(request, reply, async (client) => {
+      const master = await readMaster(client, request.params.id)
+      if (!master) {
+        reply.code(404)
+        return { error: adminRecordMissing }
+      }
+      return master
+    }),
+  )
+
+  app.post<{ Body: MasterFields }>('/masters', { schema: { body: masterBody } }, (request, reply) =>
+    withStaff(request, reply, async (client, account) => {
+      const master = await createMaster(client, account.id, request.body)
+      reply.code(master ? 201 : 409)
+      return master ?? { error: adminConflict }
+    }),
+  )
+
+  app.put<{ Params: IdParam; Body: MasterFields & { version: number } }>(
+    '/masters/:id',
+    { schema: { params: idParams, body: masterUpdateBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { version, ...fields } = request.body
+        const result = await updateMaster(client, account.id, request.params.id, version, fields)
+        if (result.status === 'missing') {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        if (result.status === 'conflict') {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        return result.master
+      }),
+  )
+
+  app.post<{ Params: IdParam; Body: { minutes: number } }>(
+    '/masters/:id/invitation',
+    { schema: { params: idParams, body: invitationBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const result = await issueInvitation(
+          client,
+          account.id,
+          request.params.id,
+          request.body.minutes,
+        )
+        if (result.status === 'issued') {
+          reply.code(201)
+          return { token: result.token, expiresAt: result.expiresAt }
+        }
+        if (result.status === 'missing') {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        reply.code(409)
+        return { error: adminConflict }
+      }),
+  )
+
+  app.delete<{ Params: IdParam }>(
+    '/masters/:id/invitation',
+    { schema: { params: idParams } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        if (!(await revokeInvitation(client, account.id, request.params.id))) {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        reply.code(204)
+      }),
+  )
+
+  app.get('/settings', (request, reply) => withStaff(request, reply, readPilotSettings))
+  app.put<{ Body: PilotSettings & { version: number } }>(
+    '/settings',
+    { schema: { body: settingsBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { version, ...fields } = request.body
+        const settings = normalizePilotSettings(fields)
+        if (!settings) {
+          reply.code(400)
+          return { error: invalidRequestMessage }
+        }
+
+        const saved = await updatePilotSettings(client, account.id, version, settings)
+        if (!saved) {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        return saved
+      }),
+  )
+
+  app.get<{ Querystring: { before?: string } }>(
+    '/audit',
+    {
+      schema: {
+        querystring: objectSchema(
+          { before: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' } },
+          [],
+        ),
+      },
+    },
+    (request, reply) =>
+      withStaff(request, reply, async (client) => {
+        const pageSize = 100
+        const { rows } = await client.query<AuditEntry>(
+          `SELECT entries.id, coalesce(staff.username, entries.user_id::text) AS actor, entries.action,
+                entries.target_id AS "targetId", entries.changes, entries.at
+         FROM audit_entries AS entries LEFT JOIN staff ON staff.id = entries.staff_id
+         WHERE $1::numeric IS NULL OR entries.id < $1::numeric
+         ORDER BY entries.id DESC LIMIT $2`,
+          [request.query.before ?? null, pageSize + 1],
+        )
+        return {
+          entries: rows.slice(0, pageSize),
+          next: rows.length > pageSize ? rows[pageSize - 1].id : null,
+        }
+      }),
+  )
 }

@@ -10,3 +10,14 @@ export const webhookAccessDeniedMessage = 'Доступ запрещён'
 
 export const welcomeDialogMessage = 'Лига мастеров — услуги электриков в Смоленске.'
 export const startDialogPrompt = 'Чтобы начать диалог, отправьте /start.'
+
+export const staffCredentialsRequired = 'Укажите логин и пароль первого администратора'
+export const firstStaffCreated = 'Учётная запись первого администратора создана'
+export const firstStaffNotCreated =
+  'Администратор уже создан или учётные данные не соответствуют требованиям'
+
+export const staffSignInRequired = 'Войдите в админку'
+export const staffSignInRejected = 'Неверный логин или пароль'
+export const adminRecordMissing = 'Запись не найдена'
+export const adminConflict = 'Действие недоступно для текущего состояния. Обновите данные.'
+export const adminCannotDisableSelf = 'Текущую учётную запись может отключить другой сотрудник'

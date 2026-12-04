@@ -11,3 +11,131 @@ export const serverStatusCaptions = {
   ready: 'Подключение к базе данных установлено',
   unavailable: 'Не удалось проверить подключение к базе данных',
 }
+
+export const requestFailed = 'Не удалось выполнить запрос. Попробуйте ещё раз.'
+export const loadingLabel = 'Загрузка…'
+export const savingLabel = 'Сохраняем…'
+export const saveLabel = 'Сохранить'
+export const savedLabel = 'Сохранено'
+export const retryLabel = 'Обновить данные'
+export const loginLabel = 'Логин'
+export const passwordLabel = 'Пароль'
+export const signInTitle = 'Вход в админку'
+export const signInLabel = 'Войти'
+export const signOutLabel = 'Выйти'
+export const mastersTitle = 'Мастера'
+export const staffTitle = 'Сотрудники'
+export const settingsTitle = 'Настройки'
+export const auditTitle = 'Журнал'
+export const serverTitle = 'Сервер'
+export const adminNavigationLabel = 'Разделы админки'
+
+export const createStaffLabel = 'Добавить сотрудника'
+export const disableStaffLabel = 'Отключить'
+export const staffEnabledLabel = 'Доступ открыт'
+export const staffDisabledLabel = 'Доступ закрыт'
+export const passwordHint = 'От 12 до 128 символов'
+export const loginHint =
+  'От 3 до 64 символов. Строчные латинские буквы, цифры, точка, дефис или подчёркивание.'
+
+export const addMasterLabel = 'Добавить мастера'
+export const masterProfileTitle = 'Профиль мастера'
+export const noMastersLabel = 'Мастеров ещё нет.'
+export const masterNameLabel = 'Имя'
+export const contactLabel = 'Рабочий контакт'
+export const contactMethodLabel = 'Способ связи'
+export const contactMethods = { telegram: 'Telegram', phone: 'Телефон' }
+export const diagnosticAccessLabel = 'Допуск к диагностике'
+export const verifiedLabel = 'Профиль проверен'
+export const statusLabel = 'Статус'
+export const masterStatuses = {
+  pending: 'Ожидает активации',
+  active: 'Активен',
+  paused: 'Приостановлен',
+}
+export const linkedLabel = 'Бот привязан'
+export const unlinkedLabel = 'Бот не привязан'
+export const invitationTitle = 'Приглашение'
+export const invitationMinutesLabel = 'Срок действия, мин'
+export const issueInvitationLabel = 'Выдать приглашение'
+export const replaceInvitationLabel = 'Выдать новое'
+export const revokeInvitationLabel = 'Отозвать'
+export const invitationExpiresLabel = 'Действует до'
+export const invitationHelp = 'Передайте мастеру команду для отправки в боте. Код показан один раз.'
+export const availabilityTitle = 'Расписание мастера'
+export const weeklyTitle = 'Недельные интервалы'
+export const exceptionsTitle = 'Исключения по датам'
+export const noAvailabilityLabel = 'Интервалы не заданы.'
+export const dayOffLabel = 'Выходной'
+export const activationHint = 'Для активации проверьте профиль и дождитесь привязки бота.'
+export const weekdayNames = [
+  'Понедельник',
+  'Вторник',
+  'Среда',
+  'Четверг',
+  'Пятница',
+  'Суббота',
+  'Воскресенье',
+]
+
+export const catalogLabels = {
+  categories: 'Категории',
+  specializations: 'Специализации',
+  zones: 'Зоны выезда',
+  sources: 'Источники привлечения',
+}
+export const catalogHint =
+  'Одна запись на строку в формате «код | название». Используйте постоянные коды из латинских букв, цифр, дефиса и подчёркивания.'
+export const emptyCatalog = 'Добавьте значения в настройках.'
+export const wrongCatalogFormat =
+  'Проверьте строки справочника. Для каждой строки нужны код и название.'
+export const wrongHoursFormat = 'Проверьте рабочие интервалы.'
+export const bookingTitle = 'Запись и диагностика'
+export const workingHoursTitle = 'Рабочие часы по Москве'
+export const bookingDaysLabel = 'Горизонт записи, дней'
+export const slotMinutesLabel = 'Шаг записи, мин'
+export const diagnosticMinutesLabel = 'Длительность диагностики, мин'
+export const diagnosticTermsLabel = 'Условия диагностики'
+export const workingHoursHint =
+  'Укажите интервалы через запятую, например 09:00-13:00, 14:00-18:00. Пустое поле оставляет день без записи.'
+export const newerAuditLabel = 'Новые записи'
+export const olderAuditLabel = 'Старые записи'
+export const noAuditEntries = 'Операций пока нет.'
+export const auditActorLabel = 'Инициатор'
+export const auditTimeLabel = 'Время по Москве'
+export const auditActionLabel = 'Действие'
+export const auditChangesLabel = 'Изменения'
+export const auditTargetLabel = 'Идентификатор записи'
+export const auditActionLabels: Record<string, string> = {
+  'staff.created': 'Добавлена учётная запись',
+  'staff.disabled': 'Учётная запись отключена',
+  'master.created': 'Создан профиль мастера',
+  'master.updated': 'Обновлён профиль мастера',
+  'master.availability': 'Изменено расписание мастера',
+  'invitation.issued': 'Выдано приглашение',
+  'invitation.revoked': 'Приглашение отозвано',
+  'invitation.redeemed': 'Мастер привязал приглашение',
+  'settings.updated': 'Обновлены настройки',
+}
+export const auditFieldLabels: Record<string, string> = {
+  username: loginLabel,
+  enabled: statusLabel,
+  name: masterNameLabel,
+  contactChanged: contactLabel,
+  contactMethod: contactMethodLabel,
+  diagnostic: diagnosticAccessLabel,
+  verified: verifiedLabel,
+  status: statusLabel,
+  weekly: weeklyTitle,
+  exceptions: exceptionsTitle,
+  replaced: replaceInvitationLabel,
+  expiresAt: invitationExpiresLabel,
+  workingHours: workingHoursTitle,
+  bookingDays: bookingDaysLabel,
+  slotMinutes: slotMinutesLabel,
+  diagnosticMinutes: diagnosticMinutesLabel,
+  diagnosticTerms: diagnosticTermsLabel,
+  ...catalogLabels,
+}
+export const yesLabel = 'Да'
+export const noLabel = 'Нет'
