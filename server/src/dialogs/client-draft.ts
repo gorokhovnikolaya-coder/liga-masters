@@ -329,7 +329,12 @@ export async function handleClientDraft(
   }
 
   const message = await renderClientDraft(client, draft, settings, price)
-  await saveDialogState(client, context, { ...state, clientDraft: draft, draftOpen: true })
+  await saveDialogState(client, context, {
+    ...state,
+    clientDraft: draft,
+    draftOpen: true,
+    visitForm: undefined,
+  })
   return { ...message, text: [notice, message.text].filter(Boolean).join('\n\n') }
 }
 

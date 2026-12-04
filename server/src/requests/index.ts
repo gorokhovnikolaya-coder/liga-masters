@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { readPilotSettings } from '../admin/settings.ts'
-import { enqueueJob } from '../jobs/store.ts'
 import type { ChannelRoute } from '../messaging/types.ts'
 import {
   refreshEstimate,
@@ -9,10 +8,19 @@ import {
   type EstimateSelection,
   type PublishedPrice,
 } from '../price/index.ts'
+import {
+  closeOpenOffer,
+  endAssignment,
+  lockAssignmentRequest,
+  notifyRequest,
+  startSearch,
+} from './assignment-store.ts'
 import { readAvailableStarts } from './availability.ts'
+import { assignmentText, requestText } from './constants.ts'
 
 type Settings = Awaited<ReturnType<typeof readPilotSettings>>
-type RequestStatus = 'waiting_time' | 'waiting_assignment' | 'confirmed' | 'completed' | 'cancelled'
+export type RequestStatus =
+  'waiting_time' | 'waiting_assignment' | 'confirmed' | 'completed' | 'cancelled'
 
 interface RequestDetails {
   selection: EstimateSelection
@@ -40,15 +48,10 @@ export interface ServiceRequest {
 const requestFields = `r.id, r.number, r.version, r.status, r.estimate, r.zone,
   r.starts_at AS "startsAt", r.proposed_at AS "proposedAt", m.name AS "masterName"`
 
-export async function readClientRequest(
-  client: PoolClient,
-  userId: string,
-  id: string,
-  lock = false,
-) {
+export async function readClientRequest(client: PoolClient, userId: string, id: string) {
   const { rows } = await client.query<ServiceRequest>(
     `SELECT ${requestFields} FROM service_requests r LEFT JOIN master_profiles m ON m.id = r.master_id
-     WHERE r.user_id = $1 AND r.id = $2` + (lock ? ' FOR UPDATE OF r' : ''),
+     WHERE r.user_id = $1 AND r.id = $2`,
     [userId, id],
   )
   return rows.at(0)
@@ -62,10 +65,6 @@ export async function listClientRequests(client: PoolClient, userId: string, bef
     [userId, before ?? null],
   )
   return rows
-}
-
-async function startSearch(client: PoolClient, requestId: string, attemptId: string) {
-  await enqueueJob(client, { kind: 'search', payload: { requestId, attemptId } })
 }
 
 export async function submitRequest(
@@ -140,6 +139,7 @@ export async function submitRequest(
 export async function confirmRequestTime(
   client: PoolClient,
   request: ServiceRequest,
+  userId: string,
   settings: Settings,
   startsAt: number,
 ) {
@@ -147,34 +147,70 @@ export async function confirmRequestTime(
   if (request.status !== 'waiting_time' && (!rescheduling || request.status !== 'confirmed')) {
     return false
   }
+  const current = await lockAssignmentRequest(client, request.id, userId)
+  if (!current || current.version !== request.version) {
+    return false
+  }
   const slots = await readAvailableStarts(client, settings, request.estimate, request.zone, {
     at: startsAt,
     excludeRequest: request.id,
+    releasingAssignmentId: rescheduling ? (current.assignmentId ?? undefined) : undefined,
   })
   if (!slots.length) {
     return false
   }
 
-  const attemptId = randomUUID()
-  const { rowCount } = await client.query(
-    `UPDATE service_requests SET status = 'waiting_assignment', starts_at = $3, master_id = NULL,
-       booked_until = NULL, proposed_at = NULL, search_id = $4, version = version + 1
-     WHERE id = $1 AND version = $2`,
-    [request.id, request.version, new Date(startsAt), attemptId],
-  )
-  if (rowCount) {
-    await startSearch(client, request.id, attemptId)
+  if (rescheduling) {
+    const offerRoute = await closeOpenOffer(client, request.id, 'client_rescheduled', userId)
+    const visitRoute = await endAssignment(client, current, 'rescheduled', userId)
+    for (const route of [offerRoute, visitRoute]) {
+      if (route) {
+        await notifyRequest(
+          client,
+          current,
+          { text: requestText.request + request.number + '. ' + assignmentText.visitRescheduled },
+          route,
+        )
+      }
+    }
   }
-  return rowCount === 1
+
+  const attemptId = randomUUID()
+  await client.query(
+    `UPDATE service_requests SET status = 'waiting_assignment', starts_at = $2, master_id = NULL,
+       booked_until = NULL, assignment_id = NULL, proposed_at = NULL, search_id = $3,
+       search_paused = false, version = version + 1 WHERE id = $1`,
+    [request.id, new Date(startsAt), attemptId],
+  )
+  await startSearch(client, request.id, attemptId)
+  return true
 }
 
-export async function cancelRequest(client: PoolClient, request: ServiceRequest) {
-  if (request.status === 'cancelled' || request.status === 'completed') {
+export async function cancelRequest(client: PoolClient, request: ServiceRequest, userId: string) {
+  const current = await lockAssignmentRequest(client, request.id, userId)
+  if (
+    !current ||
+    current.version !== request.version ||
+    current.status === 'cancelled' ||
+    current.status === 'completed'
+  ) {
     return
   }
+  const offerRoute = await closeOpenOffer(client, request.id, 'client_cancelled', userId)
+  const visitRoute = await endAssignment(client, current, 'cancelled', userId)
   await client.query(
     `UPDATE service_requests SET status = 'cancelled', search_id = NULL, proposed_at = NULL,
-       master_id = NULL, booked_until = NULL, version = version + 1 WHERE id = $1 AND version = $2`,
-    [request.id, request.version],
+       master_id = NULL, assignment_id = NULL, booked_until = NULL, version = version + 1 WHERE id = $1`,
+    [request.id],
   )
+  for (const route of [offerRoute, visitRoute]) {
+    if (route) {
+      await notifyRequest(
+        client,
+        current,
+        { text: requestText.request + request.number + ' — ' + assignmentText.visitCancelled },
+        route,
+      )
+    }
+  }
 }

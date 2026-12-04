@@ -7,6 +7,7 @@ import {
   saveMasterAvailability,
   saveMasterContact,
 } from '../masters/index.ts'
+import { visitsButton } from '../requests/visits.ts'
 import { formatIntervals, isCalendarDate, isWeekday, parseIntervals } from '../schedule/index.ts'
 import { subscriptionAccessLabels } from '../subscriptions/constants.ts'
 import { formatSubscriptionTime, readMasterAccess } from '../subscriptions/index.ts'
@@ -35,10 +36,12 @@ import { handleClientDraft } from './client-draft.ts'
 import { clientMenuButtons } from './client-menu.ts'
 import { handleClientRequests } from './client-requests.ts'
 import { saveDialogState, type ConversationHandler } from './index.ts'
+import { handleMasterVisits } from './master-visits.ts'
 
 const clientButton = { label: clientMenuLabel, value: '/client' }
 const masterButton = { label: masterMenuLabel, value: '/master' }
 const masterButtons = [
+  visitsButton,
   { label: scheduleLabel, value: '/schedule' },
   { label: subscriptionLabel, value: '/subscription' },
   { label: profileHelpLabel, value: '/profile' },
@@ -51,7 +54,12 @@ export const onboardingConversation: ConversationHandler = async (client, contex
 
   if (action.kind === 'start') {
     if (action.payload?.startsWith(masterInvitationPrefix)) {
-      await saveDialogState(client, context, { ...state, started: true, draftOpen: false })
+      await saveDialogState(client, context, {
+        ...state,
+        started: true,
+        draftOpen: false,
+        visitForm: undefined,
+      })
       const accepted =
         /^[A-Za-z0-9_-]{43}$/.test(action.payload.slice(masterInvitationPrefix.length)) &&
         (await redeemInvitation(client, userId, action.payload))
@@ -67,6 +75,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
       ...state,
       started: true,
       draftOpen: false,
+      visitForm: undefined,
       ...(source ? { source } : {}),
     })
     const master = await readActiveMaster(client, userId)
@@ -80,12 +89,22 @@ export const onboardingConversation: ConversationHandler = async (client, contex
     .trim()
     .split(/\s+/)
   if (command === '/client') {
-    await saveDialogState(client, context, { ...state, started: true, draftOpen: false })
+    await saveDialogState(client, context, {
+      ...state,
+      started: true,
+      draftOpen: false,
+      visitForm: undefined,
+    })
     const master = await readActiveMaster(client, userId)
     return {
       text: welcomeDialogMessage,
       buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
     }
+  }
+
+  const visit = await handleMasterVisits(client, context, command, args)
+  if (visit) {
+    return visit.message
   }
 
   const request = await handleClientRequests(client, context, command, args)
@@ -118,8 +137,8 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   }
 
   if (command === '/master') {
-    if (state.draftOpen === true) {
-      await saveDialogState(client, context, { ...state, draftOpen: false })
+    if (state.draftOpen === true || state.visitForm) {
+      await saveDialogState(client, context, { ...state, draftOpen: false, visitForm: undefined })
     }
     return { text: masterMenuTitle, buttons: masterButtons }
   }

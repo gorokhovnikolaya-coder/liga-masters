@@ -130,10 +130,17 @@ function masterAccess(payments: Payment[], trials: Trial[], at: Date) {
   } as const
 }
 
-export async function readMasterAccess(db: Pool | PoolClient, masterId: string, at?: Date) {
+export async function readMasterAccess(
+  db: Pool | PoolClient,
+  masterId: string,
+  at = new Date(),
+  releasingAssignmentId?: string,
+) {
   const payments = await listPayments(db, masterId)
-  const trials = await listTrials(db, masterId)
-  return masterAccess(payments, trials, at ?? new Date())
+  const trials = (await listTrials(db, masterId)).filter(
+    ({ assignmentId, outcome }) => assignmentId !== releasingAssignmentId || outcome !== null,
+  )
+  return masterAccess(payments, trials, at)
 }
 
 export async function readSubscription(client: PoolClient, masterId: string) {

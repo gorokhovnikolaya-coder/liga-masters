@@ -3,7 +3,12 @@ import type { Pool, PoolClient } from 'pg'
 import { inTransaction } from '../db.ts'
 import { processEvent, type ConversationHandler } from '../dialogs/index.ts'
 import { onboardingConversation } from '../dialogs/onboarding.ts'
-import type { ChannelAdapter, DeliveryResult } from '../messaging/types.ts'
+import type {
+  ChannelAdapter,
+  ChannelMessage,
+  ChannelRoute,
+  DeliveryResult,
+} from '../messaging/types.ts'
 import {
   claimJob,
   completeJob,
@@ -23,7 +28,10 @@ interface WorkerOptions {
   conversation?: ConversationHandler
   search?: Handler<JobPayloads['search']>
   expireOffer?: Handler<JobPayloads['expire_offer']>
-  canDeliver?: (client: PoolClient, payload: DeliveryPayload) => Promise<boolean>
+  prepareDelivery?: (
+    client: PoolClient,
+    payload: DeliveryPayload,
+  ) => Promise<ChannelMessage | undefined>
   onDeliverySettled?: (
     client: PoolClient,
     payload: DeliveryPayload,
@@ -34,7 +42,8 @@ interface WorkerOptions {
 }
 
 export function createWorker(options: WorkerOptions) {
-  const { pool, adapters, search, expireOffer, canDeliver, onDeliverySettled, logError } = options
+  const { pool, adapters, search, expireOffer, prepareDelivery, onDeliverySettled, logError } =
+    options
   const conversation = options.conversation ?? onboardingConversation
   const handledJobKinds: ClaimedJob['kind'][] = ['process_event', 'deliver_message']
 
@@ -46,7 +55,10 @@ export function createWorker(options: WorkerOptions) {
     handledJobKinds.push('expire_offer')
   }
 
-  async function sendMessage({ route, message }: DeliveryPayload): Promise<DeliveryResult> {
+  async function sendMessage(
+    route: ChannelRoute,
+    message: ChannelMessage,
+  ): Promise<DeliveryResult> {
     const adapter = adapters.find(
       (adapter) => adapter.channel === route.channel && adapter.botId === route.botId,
     )
@@ -67,25 +79,26 @@ export function createWorker(options: WorkerOptions) {
     let deliveryOutcome = job.deliveryOutcome
 
     if (!deliveryOutcome) {
-      const canSendMessage = await inTransaction(pool, async (client) => {
+      const message = await inTransaction(pool, async (client) => {
         if (!(await lockClaim(client, job))) {
-          return false
+          return
         }
 
-        if (canDeliver && !(await canDeliver(client, payload))) {
+        const message = prepareDelivery ? await prepareDelivery(client, payload) : payload.message
+        if (!message) {
           await completeJob(client, job)
-          return false
+          return
         }
 
         await renewClaim(client, job)
-        return true
+        return message
       })
 
-      if (!canSendMessage) {
+      if (!message) {
         return
       }
 
-      const deliveryResult = await sendMessage(payload)
+      const deliveryResult = await sendMessage(payload.route, message)
 
       if (deliveryResult.status === 'temporary_failure' && !willFail(job, false)) {
         await inTransaction(pool, (client) =>

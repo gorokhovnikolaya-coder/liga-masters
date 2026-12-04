@@ -36,7 +36,7 @@ before(async () => {
 
 beforeEach(async () => {
   await pool.query(
-    `TRUNCATE jobs, incoming_events, service_requests, dialogs, channel_accounts, audit_entries, master_invitations,
+    `TRUNCATE jobs, incoming_events, request_offers, service_requests, dialogs, channel_accounts, audit_entries, master_invitations,
        subscription_refunds, subscription_payments, master_trials, master_profiles, users`,
   )
 })
@@ -298,10 +298,11 @@ test('Утратившая актуальность отправка пропу�
 
   const staleId = await addDelivery('stale-request')
   const sentId = await addDelivery('current-request')
-  const canDeliver = async (_client, payload) => payload.requestId !== 'stale-request'
+  const prepareDelivery = async (_client, payload) =>
+    payload.requestId === 'stale-request' ? undefined : payload.message
 
   const originalWorker = restartWorker({
-    canDeliver,
+    prepareDelivery,
     onDeliverySettled: async () => {
       throw new Error('Синтетический сбой применения результата')
     },
