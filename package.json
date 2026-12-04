@@ -23,7 +23,8 @@
     "lint:fix": "eslint . --fix --max-warnings 0",
     "format": "prettier --write \"*.{js,json,yaml}\" \"{admin,server,scripts}/**/*.{ts,tsx,js,mjs,css,html,json}\"",
     "format:check": "prettier --check \"*.{js,json,yaml}\" \"{admin,server,scripts}/**/*.{ts,tsx,js,mjs,css,html,json}\"",
-    "verify": "npm run check && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    "verify": "npm run check && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "admin:create-first": "node --env-file-if-exists=.env server/src/create-first-staff.ts"
   },
   "dependencies": {
     "fastify": "5.12.8",

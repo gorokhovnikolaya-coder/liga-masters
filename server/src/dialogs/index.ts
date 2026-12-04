@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg'
 import { resolveChannelAccount, type ChannelIdentity } from '../accounts/index.ts'
-import { startDialogPrompt, welcomeDialogMessage } from '../constants.ts'
 import { enqueueJob } from '../jobs/store.ts'
 import { completeEvent, readEvent } from '../messaging/inbox.ts'
 import type { ChannelEvent, ChannelMessage } from '../messaging/types.ts'
@@ -26,15 +25,6 @@ export async function saveDialogState(
     'UPDATE dialogs SET state = $1, updated_at = now() WHERE account_id = $2 AND bot_id = $3',
     [state, context.accountId, context.event.route.botId],
   )
-}
-
-export const welcomeConversation: ConversationHandler = async (client, context) => {
-  if (context.event.action.kind === 'start') {
-    await saveDialogState(client, context, { ...context.state, started: true })
-    return { text: welcomeDialogMessage }
-  }
-
-  return { text: startDialogPrompt }
 }
 
 export async function processEvent(
