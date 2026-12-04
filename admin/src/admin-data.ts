@@ -8,7 +8,12 @@ interface RequestState {
 }
 
 export function useAdminData<T>(path: string) {
-  const [state, setState] = useState<{ data?: T; error?: string }>({})
+  const [state, setState] = useState<{
+    data?: T
+    error?: string
+    revision?: number
+    path?: string
+  }>({})
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -16,19 +21,24 @@ export function useAdminData<T>(path: string) {
     void adminRequest<T>(path, 'GET', undefined, controller.signal).then(
       (data) => {
         if (!controller.signal.aborted) {
-          setState({ data })
+          setState({ data, revision, path })
         }
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
-          setState({ error: messageForError(error) })
+          setState({ error: messageForError(error), revision, path })
         }
       },
     )
     return () => controller.abort()
   }, [path, revision])
 
-  return { ...state, reload: () => setRevision((value) => value + 1) }
+  return {
+    data: state.data,
+    error: state.error,
+    loading: state.revision !== revision || state.path !== path,
+    reload: () => setRevision((value) => value + 1),
+  }
 }
 
 export function useAdminAction() {
