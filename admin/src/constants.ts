@@ -115,9 +115,13 @@ export const auditActionLabels: Record<string, string> = {
   'invitation.issued': 'Выдано приглашение',
   'invitation.revoked': 'Приглашение отозвано',
   'invitation.redeemed': 'Мастер привязал приглашение',
+  'price.position-saved': 'Позиция прайса сохранена',
+  'price.published': 'Публикация прайса',
   'settings.updated': 'Обновлены настройки',
 }
 export const auditFieldLabels: Record<string, string> = {
+  active: 'Активность позиции',
+  version: 'Версия прайса',
   username: loginLabel,
   enabled: statusLabel,
   name: masterNameLabel,
@@ -139,3 +143,62 @@ export const auditFieldLabels: Record<string, string> = {
 }
 export const yesLabel = 'Да'
 export const noLabel = 'Нет'
+
+export const cancelLabel = 'Отмена'
+export const priceTitle = 'Прайс'
+export const priceDraftTitle = 'Черновик'
+export const pricePublishedTitle = 'Опубликовано'
+export const priceNewPosition = 'Добавить позицию'
+export const priceEditPosition = 'Редактировать'
+export const pricePublishLabel = 'Опубликовать прайс'
+export const pricePublishingLabel = 'Публикация…'
+export const priceHistoryTitle = 'История публикаций'
+export const priceVersionLabel = 'Версия'
+export const priceNoVersion = 'Публикаций пока нет'
+export const priceUnspecified = 'Не указано'
+export const priceNoPositions = 'Позиций нет'
+export const priceNoSearchResults = 'По заданным фильтрам позиций нет'
+export const priceSearchLabel = 'Поиск по названию и применимости'
+export const priceAllCategories = 'Все категории'
+export const priceAllSpecializations = 'Все специализации'
+export const priceUnnamedPosition = 'Позиция без названия'
+export const priceArchived = 'В архиве'
+export const priceArchiveStatus = 'Статус позиции'
+export const diagnosticPublishHint =
+  'Изменения условий диагностики вступят в силу после публикации прайса.'
+export const priceActive = 'Активна'
+export const priceDraftInvalid =
+  'Заполните обязательные поля и проверьте диапазоны цен активных позиций.'
+export const pricePositionInvalid = 'Проверьте поля и диапазоны цен'
+export const priceCompare = 'Сравнить с публикацией'
+export const priceViewPosition = 'Условия позиции'
+export const priceBackLabel = 'К черновику прайса'
+export const priceDiagnosticTitle = 'Диагностический выезд'
+export const priceDiagnosticMissing = 'Условия диагностики не заданы'
+export const pricePositionMissing = 'Позиции нет в публикации'
+export const pricePositionChanged = 'Есть изменения'
+export const priceTextLimits = { name: 120, unit: 80, description: 1000 }
+export const priceFieldLabels = {
+  name: 'Название работы',
+  category: 'Категория',
+  specialization: 'Специализация',
+  unit: 'Единица расчёта',
+  calculation: 'Параметр расчёта',
+  min: 'Цена за единицу от, ₽',
+  max: 'Цена за единицу до, ₽',
+  trip: 'Условия выезда',
+  tripMin: 'Стоимость выезда от, ₽',
+  tripMax: 'Стоимость выезда до, ₽',
+  materials: 'Материалы',
+  minutes: 'Длительность за единицу, мин',
+  description: 'Применимость',
+  active: 'Архивировать позицию',
+}
+export const priceCalculationLabels = { fixed: 'Одна единица', quantity: 'Требуется количество' }
+export const priceTripLabels = {
+  included: 'Включён',
+  separate: 'Отдельная плата',
+  unknown: 'Уточняется',
+}
+export const priceMaterialsLabels = { included: 'Включены', separate: 'Оплачиваются отдельно' }
+export const priceUpdatedAt = 'Обновлено по Москве'

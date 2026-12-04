@@ -9,6 +9,7 @@ import {
   catalogHint,
   catalogLabels,
   diagnosticMinutesLabel,
+  diagnosticPublishHint,
   diagnosticTermsLabel,
   saveLabel,
   savingLabel,
@@ -124,7 +125,13 @@ function SettingsForm({
           </label>
           <label>
             {diagnosticTermsLabel}
-            <textarea name="diagnosticTerms" defaultValue={data.diagnosticTerms} maxLength={2000} />
+            <textarea
+              name="diagnosticTerms"
+              defaultValue={data.diagnosticTerms}
+              maxLength={2000}
+              aria-describedby="diagnostic-publication"
+            />
+            <small id="diagnostic-publication">{diagnosticPublishHint}</small>
           </label>
         </div>
       </section>

@@ -21,3 +21,6 @@ export const staffSignInRejected = 'Неверный логин или паро�
 export const adminRecordMissing = 'Запись не найдена'
 export const adminConflict = 'Действие недоступно для текущего состояния. Обновите данные.'
 export const adminCannotDisableSelf = 'Текущую учётную запись может отключить другой сотрудник'
+
+export const priceDraftInvalid =
+  'Заполните обязательные поля и проверьте диапазоны цен активных позиций.'

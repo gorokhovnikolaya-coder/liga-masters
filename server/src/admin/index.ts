@@ -6,6 +6,7 @@ import {
   adminConflict,
   adminRecordMissing,
   invalidRequestMessage,
+  priceDraftInvalid,
   staffSignInRejected,
   staffSignInRequired,
   webhookAccessDeniedMessage,
@@ -21,12 +22,22 @@ import {
   type MasterFields,
 } from '../masters/index.ts'
 import {
+  publishPrice,
+  readPriceAdminData,
+  readPublishedPrice,
+  savePricePosition,
+} from '../price/index.ts'
+import type { PriceFields } from '../price/types.ts'
+import {
   idParams,
   invitationBody,
   loginBody,
   masterBody,
   masterUpdateBody,
   objectSchema,
+  priceDraftBody,
+  priceVersionParams,
+  publishPriceBody,
   settingsBody,
   staffBody,
 } from './schemas.ts'
@@ -278,7 +289,9 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
       }),
   )
 
-  app.get('/settings', (request, reply) => withStaff(request, reply, readPilotSettings))
+  app.get('/settings', (request, reply) =>
+    withStaff(request, reply, (client) => readPilotSettings(client)),
+  )
   app.put<{ Body: PilotSettings & { version: number } }>(
     '/settings',
     { schema: { body: settingsBody } },
@@ -297,6 +310,67 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
           return { error: adminConflict }
         }
         return saved
+      }),
+  )
+
+  app.get('/price', (request, reply) => withStaff(request, reply, readPriceAdminData))
+
+  app.put<{ Body: { revision: number; position: PriceFields; id?: string } }>(
+    '/price/draft',
+    { schema: { body: priceDraftBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { revision, position, id } = request.body
+        const result = await savePricePosition(
+          client,
+          account.id,
+          revision,
+          position,
+          id?.toLowerCase(),
+        )
+        if (result.status === 'conflict') {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        if (result.status === 'missing') {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        return { id: result.id }
+      }),
+  )
+
+  app.post<{ Body: { revision: number; settingsVersion: number } }>(
+    '/price/publish',
+    { schema: { body: publishPriceBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const { revision, settingsVersion } = request.body
+        const result = await publishPrice(client, account.id, revision, settingsVersion)
+        if (result.status === 'conflict') {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        if (result.status === 'invalid') {
+          reply.code(400)
+          return { error: priceDraftInvalid }
+        }
+        reply.code(201)
+        return { version: result.version }
+      }),
+  )
+
+  app.get<{ Params: { version: number } }>(
+    '/price/versions/:version',
+    { schema: { params: priceVersionParams } },
+    (request, reply) =>
+      withStaff(request, reply, async (client) => {
+        const version = await readPublishedPrice(client, request.params.version)
+        if (!version) {
+          reply.code(404)
+          return { error: adminRecordMissing }
+        }
+        return version
       }),
   )
 

@@ -13,6 +13,7 @@ import {
   mastersTitle,
   pageNotFoundTitle,
   passwordLabel,
+  priceTitle,
   serverTitle,
   settingsTitle,
   signInLabel,
@@ -22,6 +23,7 @@ import {
 } from './constants'
 import { MasterPage } from './MasterPage'
 import { MastersPage } from './MastersPage'
+import { PricePage, PriceVersionPage } from './PricePage'
 import { Loading, RequestFeedback } from './RequestFeedback'
 import { ServerStatus } from './ServerStatus'
 import { SettingsPage } from './SettingsPage'
@@ -29,6 +31,7 @@ import { StaffPage } from './StaffPage'
 
 const links = [
   ['/masters', mastersTitle],
+  ['/price', priceTitle],
   ['/staff', staffTitle],
   ['/settings', settingsTitle],
   ['/audit', auditTitle],
@@ -159,6 +162,8 @@ export function AdminApp() {
               <Route path="masters" element={<MastersPage />} />
               <Route path="masters/new" element={<MasterPage />} />
               <Route path="masters/:id" element={<MasterRoute />} />
+              <Route path="price" element={<PricePage />} />
+              <Route path="price/versions/:version" element={<PriceVersionPage />} />
               <Route path="staff" element={<StaffPage current={account} />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="audit" element={<AuditPage />} />

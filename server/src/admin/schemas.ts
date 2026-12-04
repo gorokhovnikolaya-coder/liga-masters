@@ -1,3 +1,4 @@
+import { maxPrice } from '../price/types.ts'
 import { passwordMaxLength, passwordMinLength, usernamePattern } from './staff.ts'
 
 export function objectSchema(
@@ -71,3 +72,28 @@ export const settingsBody = objectSchema({
   diagnosticMinutes: integerSchema(1, 1440),
   diagnosticTerms: stringSchema(2000, 0),
 })
+
+const priceAmount = { ...integerSchema(0, maxPrice), nullable: true }
+const pricePositionBody = objectSchema({
+  name: stringSchema(120, 0),
+  category: { ...code, pattern: '^([a-z0-9][a-z0-9_-]{0,63})?$' },
+  specialization: { ...code, pattern: '^([a-z0-9][a-z0-9_-]{0,63})?$' },
+  unit: stringSchema(80, 0),
+  calculation: { type: 'string', enum: ['fixed', 'quantity'] },
+  min: priceAmount,
+  max: priceAmount,
+  trip: { type: 'string', enum: ['included', 'separate', 'unknown'] },
+  tripMin: priceAmount,
+  tripMax: priceAmount,
+  materials: { type: 'string', enum: ['included', 'separate'] },
+  minutes: { ...integerSchema(1, 1440), nullable: true },
+  description: stringSchema(1000, 0),
+  active: flag,
+})
+const revision = version
+export const priceDraftBody = objectSchema(
+  { revision, position: pricePositionBody, id: idParams.properties.id },
+  ['revision', 'position'],
+)
+export const publishPriceBody = objectSchema({ revision, settingsVersion: version })
+export const priceVersionParams = objectSchema({ version })
