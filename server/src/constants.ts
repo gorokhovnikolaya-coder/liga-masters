@@ -24,3 +24,7 @@ export const adminCannotDisableSelf = 'Текущую учётную запис�
 
 export const priceDraftInvalid =
   'Заполните обязательные поля и проверьте диапазоны цен активных позиций.'
+
+export const subscriptionPeriodConflict =
+  'Проверьте границы периода, сумму возврата и актуальность записи об оплате.'
+export const subscriptionRenewalStart = 'Начало продления по московскому времени — '

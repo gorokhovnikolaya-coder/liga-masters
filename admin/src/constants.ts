@@ -107,6 +107,10 @@ export const auditActionLabel = 'Действие'
 export const auditChangesLabel = 'Изменения'
 export const auditTargetLabel = 'Идентификатор записи'
 export const auditActionLabels: Record<string, string> = {
+  'subscription.recorded': 'Записана оплата подписки',
+  'subscription.corrected': 'Исправлена оплата подписки',
+  'subscription.refunded': 'Записан возврат оплаты',
+  'subscription.voided': 'Аннулирована оплата подписки',
   'staff.created': 'Добавлена учётная запись',
   'staff.disabled': 'Учётная запись отключена',
   'master.created': 'Создан профиль мастера',
@@ -120,6 +124,14 @@ export const auditActionLabels: Record<string, string> = {
   'settings.updated': 'Обновлены настройки',
 }
 export const auditFieldLabels: Record<string, string> = {
+  paymentId: 'Номер записи об оплате',
+  startAt: 'Начало периода',
+  endAt: 'Окончание периода',
+  paidAt: 'Дата и время оплаты',
+  at: 'Дата и время возврата',
+  amount: 'Сумма',
+  basis: 'Основание',
+  reason: 'Причина',
   active: 'Активность позиции',
   version: 'Версия прайса',
   username: loginLabel,
@@ -202,3 +214,29 @@ export const priceTripLabels = {
 }
 export const priceMaterialsLabels = { included: 'Включены', separate: 'Оплачиваются отдельно' }
 export const priceUpdatedAt = 'Обновлено по Москве'
+
+export const subscriptionTitle = 'Пробная заявка и подписка'
+export const subscriptionThrough = 'Оплачено до'
+export const subscriptionMoscowTime = 'Даты и время указываются по Москве.'
+export const subscriptionAddPayment = 'Записать оплату'
+export const subscriptionEditPayment = 'Исправить оплату'
+export const subscriptionRefundPayment = 'Записать возврат'
+export const subscriptionVoidPayment = 'Аннулировать оплату'
+export const subscriptionVoidWarning = 'Аннулированный период исключается из расчёта допуска.'
+export const subscriptionVoided = 'Аннулирована'
+export const subscriptionPaymentHistory = 'Оплаты'
+export const subscriptionNoPayments = 'Оплат пока нет.'
+export const subscriptionAmount = 'Сумма, ₽'
+export const subscriptionPaidAt = 'Дата и время оплаты'
+export const subscriptionRefundAt = 'Дата и время возврата'
+export const subscriptionStart = 'Начало периода'
+export const subscriptionEnd = 'Окончание периода'
+export const subscriptionBasis = 'Основание записи'
+export const subscriptionReason = 'Причина'
+export const subscriptionTrialHistory = 'История пробного права'
+export const subscriptionTrialOutcomes = {
+  reserved: 'Зарезервировано',
+  released: 'Освобождено',
+  completed: 'Списано',
+}
+export const subscriptionAuditLink = 'Журнал операций'

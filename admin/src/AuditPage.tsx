@@ -19,7 +19,7 @@ import {
   staffEnabledLabel,
   yesLabel,
 } from './constants'
-import { formatMoscowTime } from './format'
+import { formatMoscowTime, formatMoscowTimestamp, formatRubles } from './format'
 import { Loading, RequestFeedback } from './RequestFeedback'
 
 interface AuditEntry {
@@ -44,6 +44,12 @@ function renderValue(key: string, value: unknown) {
   }
   if (key === 'expiresAt' && typeof value === 'string') {
     return formatMoscowTime(value)
+  }
+  if (['startAt', 'endAt', 'paidAt', 'at'].includes(key) && typeof value === 'string') {
+    return formatMoscowTimestamp(value)
+  }
+  if (key === 'amount' && typeof value === 'number') {
+    return formatRubles(value)
   }
   if (typeof value === 'boolean') {
     return key === 'enabled'

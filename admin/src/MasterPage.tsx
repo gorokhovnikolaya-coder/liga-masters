@@ -42,6 +42,7 @@ import {
 import { formatMoscowTime } from './format'
 import type { MasterCard } from './MastersPage'
 import { Loading, RequestFeedback } from './RequestFeedback'
+import { SubscriptionPanel } from './SubscriptionPanel'
 
 function CatalogSelector({
   field,
@@ -359,6 +360,7 @@ function ExistingMaster({
             />
           )}
           <InvitationPanel card={card} reload={reload} />
+          <SubscriptionPanel masterId={card.id} />
           <section className="panel">
             <h2>{availabilityTitle}</h2>
             <div className="form-grid">

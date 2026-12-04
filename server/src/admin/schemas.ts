@@ -1,4 +1,5 @@
 import { maxPrice } from '../price/types.ts'
+import { maximumPaymentAmount } from '../subscriptions/constants.ts'
 import { passwordMaxLength, passwordMinLength, usernamePattern } from './staff.ts'
 
 export function objectSchema(
@@ -97,3 +98,25 @@ export const priceDraftBody = objectSchema(
 )
 export const publishPriceBody = objectSchema({ revision, settingsVersion: version })
 export const priceVersionParams = objectSchema({ version })
+
+const instant = {
+  ...stringSchema(24, 24),
+  pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$',
+}
+const positiveAmount = integerSchema(1, maximumPaymentAmount)
+const reason = { ...stringSchema(500), pattern: '\\S' }
+const paymentFields = {
+  startAt: instant,
+  endAt: instant,
+  paidAt: instant,
+  amount: positiveAmount,
+  basis: { ...stringSchema(500), pattern: '\\S' },
+}
+export const paymentParams = objectSchema({
+  ...idParams.properties,
+  paymentId: idParams.properties.id,
+})
+export const paymentBody = objectSchema(paymentFields)
+export const paymentCorrectionBody = objectSchema({ ...paymentFields, version, reason })
+export const paymentRefundBody = objectSchema({ version, amount: positiveAmount, at: instant })
+export const paymentVoidBody = objectSchema({ version, reason })

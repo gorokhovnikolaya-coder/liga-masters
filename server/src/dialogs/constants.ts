@@ -27,3 +27,8 @@ export const weekdayLabels = [
   'Суббота',
   'Воскресенье',
 ]
+
+export const subscriptionLabel = 'Пробная заявка и подписка'
+export const subscriptionRenewalHelp =
+  'Для оплаты или продления обратитесь к администратору сервиса. Базовый тариф — 1 000 ₽ в месяц.'
+export const subscriptionPaidUntil = 'Оплачено до'
