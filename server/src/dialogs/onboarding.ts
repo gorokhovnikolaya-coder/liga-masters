@@ -1,3 +1,4 @@
+import { readPilotSettings } from '../admin/settings.ts'
 import { startDialogPrompt, welcomeDialogMessage } from '../constants.ts'
 import {
   masterInvitationPrefix,
@@ -30,6 +31,9 @@ import {
   weekdayLabels,
   weekdayScheduleApplies,
 } from './constants.ts'
+import { handleClientDraft } from './client-draft.ts'
+import { clientMenuButtons } from './client-menu.ts'
+import { handleClientRequests } from './client-requests.ts'
 import { saveDialogState, type ConversationHandler } from './index.ts'
 
 const clientButton = { label: clientMenuLabel, value: '/client' }
@@ -46,8 +50,8 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   const { action } = event
 
   if (action.kind === 'start') {
-    await saveDialogState(client, context, { ...state, started: true })
     if (action.payload?.startsWith(masterInvitationPrefix)) {
+      await saveDialogState(client, context, { ...state, started: true, draftOpen: false })
       const accepted =
         /^[A-Za-z0-9_-]{43}$/.test(action.payload.slice(masterInvitationPrefix.length)) &&
         (await redeemInvitation(client, userId, action.payload))
@@ -57,17 +61,40 @@ export const onboardingConversation: ConversationHandler = async (client, contex
       }
     }
 
+    const settings = action.payload ? await readPilotSettings(client) : undefined
+    const source = settings?.sources.find(({ code }) => code === action.payload)?.code
+    await saveDialogState(client, context, {
+      ...state,
+      started: true,
+      draftOpen: false,
+      ...(source ? { source } : {}),
+    })
     const master = await readActiveMaster(client, userId)
-    return { text: welcomeDialogMessage, buttons: master ? [masterButton] : undefined }
+    return {
+      text: welcomeDialogMessage,
+      buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
+    }
   }
 
   const [command, ...args] = (action.kind === 'text' ? action.text : action.value)
     .trim()
     .split(/\s+/)
   if (command === '/client') {
-    await saveDialogState(client, context, { ...state, started: true })
+    await saveDialogState(client, context, { ...state, started: true, draftOpen: false })
     const master = await readActiveMaster(client, userId)
-    return { text: welcomeDialogMessage, buttons: master ? [masterButton] : undefined }
+    return {
+      text: welcomeDialogMessage,
+      buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
+    }
+  }
+
+  const request = await handleClientRequests(client, context, command, args)
+  if (request) {
+    return request
+  }
+  const draft = await handleClientDraft(client, context, command, args)
+  if (draft) {
+    return draft
   }
 
   if (
@@ -91,6 +118,9 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   }
 
   if (command === '/master') {
+    if (state.draftOpen === true) {
+      await saveDialogState(client, context, { ...state, draftOpen: false })
+    }
     return { text: masterMenuTitle, buttons: masterButtons }
   }
   if (command === '/subscription') {

@@ -36,7 +36,7 @@ before(async () => {
 
 beforeEach(async () => {
   await pool.query(
-    `TRUNCATE jobs, incoming_events, dialogs, channel_accounts, audit_entries, master_invitations,
+    `TRUNCATE jobs, incoming_events, service_requests, dialogs, channel_accounts, audit_entries, master_invitations,
        subscription_refunds, subscription_payments, master_trials, master_profiles, users`,
   )
 })
