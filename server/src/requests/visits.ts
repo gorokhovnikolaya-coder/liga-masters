@@ -8,6 +8,7 @@ import {
   notifyRequest,
   readOffer,
   startSearch,
+  type AssignmentRequest,
 } from './assignment-store.ts'
 import { assignmentText as copy, requestStatusLabels, requestText } from './constants.ts'
 import { formatRequestEstimate, formatVisitTime } from './messages.ts'
@@ -24,7 +25,7 @@ interface Visit {
   description: string | null
 }
 
-type VisitResult = { price: number | null; paid: boolean | null; termsChanged: boolean }
+export type VisitResult = { price: number | null; paid: boolean | null; termsChanged: boolean }
 
 export const visitsButton = { label: copy.visits, value: '/visits' }
 
@@ -107,7 +108,8 @@ export async function finishVisit(
   userId: string,
   assignmentId: string,
   result:
-    | { outcome: 'declined' | 'no_work'; reason: string }
+    | { outcome: 'declined'; reason: string }
+    | { outcome: 'no_work'; reason: string }
     | { outcome: 'completed'; details: VisitResult },
 ) {
   const visit = await readVisit(client, assignmentId, userId)
@@ -128,32 +130,44 @@ export async function finishVisit(
     return
   }
 
+  if (result.outcome !== 'declined') {
+    return closeVisit(client, request, result, userId)
+  }
+
+  await endAssignment(client, request, 'declined', userId, result.reason)
+  await client.query(
+    `UPDATE service_requests SET status = 'waiting_assignment', assignment_id = NULL, master_id = NULL,
+       booked_until = NULL, proposed_at = NULL, proposed_change = NULL,
+       search_paused = CASE WHEN proposed_change IS NULL THEN search_paused ELSE (proposed_change->>'wasPaused')::boolean END,
+       version = version + 1 WHERE id = $1`,
+    [request.id],
+  )
+  await notifyRequest(client, request, {
+    text: requestText.request + request.number + '. ' + copy.visitDeclined,
+  })
+  if (request.attemptId && !(request.proposedChange?.wasPaused ?? request.paused)) {
+    await startSearch(client, request.id, request.attemptId)
+  }
+  return copy.declineRecorded
+}
+
+export async function closeVisit(
+  client: PoolClient,
+  request: AssignmentRequest,
+  result: { outcome: 'no_work'; reason: string } | { outcome: 'completed'; details: VisitResult },
+  actor: string | null,
+) {
   const { outcome } = result
-  await endAssignment(
+  const route = await endAssignment(
     client,
     request,
     outcome,
-    userId,
+    actor,
     'reason' in result ? result.reason : undefined,
   )
-  if (outcome === 'declined') {
-    await client.query(
-      `UPDATE service_requests SET status = 'waiting_assignment', assignment_id = NULL, master_id = NULL,
-         booked_until = NULL, proposed_at = NULL, version = version + 1 WHERE id = $1`,
-      [request.id],
-    )
-    await notifyRequest(client, request, {
-      text: requestText.request + request.number + '. ' + copy.visitDeclined,
-    })
-    if (request.attemptId && !request.paused) {
-      await startSearch(client, request.id, request.attemptId)
-    }
-    return copy.declineRecorded
-  }
-
   const text = outcome === 'completed' ? copy.visitCompleted : copy.noWork
   await client.query(
-    `UPDATE service_requests SET status = $2, booked_until = NULL, proposed_at = NULL, search_id = NULL,
+    `UPDATE service_requests SET status = $2, booked_until = NULL, proposed_at = NULL, proposed_change = NULL, search_id = NULL, search_paused = false,
        master_id = CASE WHEN $2 = 'completed' THEN master_id ELSE NULL END,
        assignment_id = CASE WHEN $2 = 'completed' THEN assignment_id ELSE NULL END,
        visit_result = $3, version = version + 1 WHERE id = $1`,
@@ -166,6 +180,14 @@ export async function finishVisit(
   await notifyRequest(client, request, {
     text: requestText.request + request.number + ' — ' + text,
   })
+  if (!actor && route) {
+    await notifyRequest(
+      client,
+      request,
+      { text: requestText.request + request.number + ' — ' + text },
+      route,
+    )
+  }
   return text
 }
 
@@ -181,7 +203,12 @@ export async function enqueueVisitCard(
   }
   await enqueueJob(client, {
     kind: 'deliver_message',
-    payload: { requestId: offer.requestId, route, visit: { assignmentId, userId } },
+    payload: {
+      requestId: offer.requestId,
+      requestRecipient: 'master',
+      route,
+      visit: { assignmentId, userId },
+    },
   })
   return true
 }

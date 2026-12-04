@@ -15,6 +15,7 @@ import {
   passwordLabel,
   priceTitle,
   serverTitle,
+  registryText,
   settingsTitle,
   signInLabel,
   signInTitle,
@@ -25,11 +26,14 @@ import { MasterPage } from './MasterPage'
 import { MastersPage } from './MastersPage'
 import { PricePage, PriceVersionPage } from './PricePage'
 import { Loading, RequestFeedback } from './RequestFeedback'
+import { RequestPage } from './RequestPage'
+import { RequestRegistry } from './RequestRegistry'
 import { ServerStatus } from './ServerStatus'
 import { SettingsPage } from './SettingsPage'
 import { StaffPage } from './StaffPage'
 
 const links = [
+  ['/requests', registryText.title],
   ['/masters', mastersTitle],
   ['/price', priceTitle],
   ['/staff', staffTitle],
@@ -158,7 +162,9 @@ export function AdminApp() {
           <>
             <RequestFeedback error={logout.error} />
             <Routes>
-              <Route index element={<Navigate to="/masters" replace />} />
+              <Route index element={<Navigate to="/requests" replace />} />
+              <Route path="requests" element={<RequestRegistry />} />
+              <Route path="requests/:id" element={<RequestPage />} />
               <Route path="masters" element={<MastersPage />} />
               <Route path="masters/new" element={<MasterPage />} />
               <Route path="masters/:id" element={<MasterRoute />} />

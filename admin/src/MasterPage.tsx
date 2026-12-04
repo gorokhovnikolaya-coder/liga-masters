@@ -41,6 +41,7 @@ import {
 } from './constants'
 import { formatMoscowTime } from './format'
 import type { MasterCard } from './MastersPage'
+import { MasterRequestHistory } from './RequestRegistry'
 import { Loading, RequestFeedback } from './RequestFeedback'
 import { SubscriptionPanel } from './SubscriptionPanel'
 
@@ -368,6 +369,7 @@ function ExistingMaster({
               <Availability title={exceptionsTitle} schedule={card.exceptions} />
             </div>
           </section>
+          <MasterRequestHistory id={card.id} />
         </>
       ) : (
         !error && <Loading />

@@ -16,6 +16,7 @@ import {
   startSearch,
 } from './assignment-store.ts'
 import { readAvailableStarts } from './availability.ts'
+import type { ProposedChange } from './changes.ts'
 import { assignmentText, requestText } from './constants.ts'
 
 type Settings = Awaited<ReturnType<typeof readPilotSettings>>
@@ -43,10 +44,11 @@ export interface ServiceRequest {
   startsAt: Date | null
   proposedAt: Date | null
   masterName: string | null
+  proposedChange: ProposedChange | null
 }
 
 const requestFields = `r.id, r.number, r.version, r.status, r.estimate, r.zone,
-  r.starts_at AS "startsAt", r.proposed_at AS "proposedAt", m.name AS "masterName"`
+  r.starts_at AS "startsAt", r.proposed_at AS "proposedAt", m.name AS "masterName", r.proposed_change AS "proposedChange"`
 
 export async function readClientRequest(client: PoolClient, userId: string, id: string) {
   const { rows } = await client.query<ServiceRequest>(
@@ -148,7 +150,7 @@ export async function confirmRequestTime(
     return false
   }
   const current = await lockAssignmentRequest(client, request.id, userId)
-  if (!current || current.version !== request.version) {
+  if (!current || current.version !== request.version || current.proposedChange) {
     return false
   }
   const slots = await readAvailableStarts(client, settings, request.estimate, request.zone, {
@@ -199,7 +201,7 @@ export async function cancelRequest(client: PoolClient, request: ServiceRequest,
   const offerRoute = await closeOpenOffer(client, request.id, 'client_cancelled', userId)
   const visitRoute = await endAssignment(client, current, 'cancelled', userId)
   await client.query(
-    `UPDATE service_requests SET status = 'cancelled', search_id = NULL, proposed_at = NULL,
+    `UPDATE service_requests SET status = 'cancelled', search_id = NULL, proposed_at = NULL, proposed_change = NULL, search_paused = false,
        master_id = NULL, assignment_id = NULL, booked_until = NULL, version = version + 1 WHERE id = $1`,
     [request.id],
   )

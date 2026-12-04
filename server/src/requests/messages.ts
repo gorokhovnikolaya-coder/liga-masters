@@ -21,14 +21,20 @@ function formatRange({ min, max }: { min: number; max: number }) {
 }
 
 export function formatRequestEstimate(estimate: Estimate) {
+  const adjustment = estimate.adjustedPrice
+    ? copy.adjustedPrice + ': ' + formatRange(estimate.adjustedPrice)
+    : ''
   const duration = copy.duration + ': ' + estimate.minutes + ' ' + copy.minute
   if (estimate.kind === 'diagnostic') {
     return [
       copy.diagnostic + ' — ' + estimate.category.name,
       copy.trip + ': ' + estimate.terms,
       copy.postInspection,
+      adjustment,
       duration,
-    ].join('\n')
+    ]
+      .filter(Boolean)
+      .join('\n')
   }
   const lines: string[] = []
   let length = 0
@@ -68,6 +74,13 @@ export function formatRequestEstimate(estimate: Estimate) {
     ...(estimate.trip.kind === 'separate'
       ? [copy.total + ': ' + formatRange(estimate.knownTotal)]
       : []),
+    adjustment,
     duration,
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function formatEstimateAdjustment(price: { min: number; max: number }) {
+  return copy.changedPrice + ': ' + formatRange(price)
 }

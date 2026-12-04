@@ -120,3 +120,57 @@ export const paymentBody = objectSchema(paymentFields)
 export const paymentCorrectionBody = objectSchema({ ...paymentFields, version, reason })
 export const paymentRefundBody = objectSchema({ version, amount: positiveAmount, at: instant })
 export const paymentVoidBody = objectSchema({ version, reason })
+
+const requestNumber = { type: 'string', pattern: '^[1-9][0-9]{0,18}$' }
+const day = { type: 'string', format: 'date', minLength: 10, maxLength: 10 }
+export const registryQuery = objectSchema(
+  {
+    number: requestNumber,
+    from: day,
+    to: day,
+    channel: code,
+    zone: code,
+    masterId: idParams.properties.id,
+    before: requestNumber,
+    status: {
+      type: 'string',
+      enum: ['all', 'waiting_time', 'waiting_assignment', 'confirmed', 'completed', 'cancelled'],
+    },
+  },
+  [],
+)
+
+export function interventionBody(actions: readonly string[]) {
+  return objectSchema(
+    {
+      action: { type: 'string', enum: actions },
+      version,
+      reason: { ...stringSchema(1000), pattern: '\\S' },
+      masterId: idParams.properties.id,
+      offerId: idParams.properties.id,
+      changes: objectSchema(
+        {
+          startsAt: { type: 'string', format: 'date-time', maxLength: 35 },
+          address: stringSchema(300),
+          phone: stringSchema(50, 0),
+          accessNotes: stringSchema(300, 0),
+          description: stringSchema(1000, 0),
+          zone: code,
+          priceMin: integerSchema(0, maxPrice),
+          priceMax: integerSchema(0, maxPrice),
+        },
+        [],
+      ),
+      result: objectSchema({
+        price: priceAmount,
+        paid: { ...flag, nullable: true },
+        termsChanged: flag,
+      }),
+      consent: objectSchema({
+        method: { ...stringSchema(150), pattern: '\\S' },
+        at: { type: 'string', format: 'date-time', maxLength: 35 },
+      }),
+    },
+    ['action', 'version', 'reason'],
+  )
+}

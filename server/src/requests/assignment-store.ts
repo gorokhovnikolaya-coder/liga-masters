@@ -3,7 +3,19 @@ import { enqueueJob } from '../jobs/store.ts'
 import type { ChannelMessage, ChannelRoute } from '../messaging/types.ts'
 import type { Estimate } from '../price/index.ts'
 import { settleTrial } from '../subscriptions/index.ts'
+import type { ProposedChange } from './changes.ts'
 import type { RequestStatus } from './index.ts'
+import type { VisitResult } from './visits.ts'
+
+export interface ExternalConsent {
+  method: string
+  at: string
+}
+
+export function validConsent(consent: ExternalConsent) {
+  const at = Date.parse(consent.at)
+  return Boolean(consent.method.trim()) && Number.isFinite(at) && at <= Date.now()
+}
 
 export interface AssignmentRequest {
   id: string
@@ -18,6 +30,8 @@ export interface AssignmentRequest {
   paused: boolean
   masterId: string | null
   assignmentId: string | null
+  proposedChange: ProposedChange | null
+  visitResult: VisitResult | null
 }
 
 type OfferStatus =
@@ -40,7 +54,7 @@ export async function lockAssignmentRequest(client: PoolClient, id: string, owne
   const { rows } = await client.query<AssignmentRequest>(
     `SELECT id, number, version, status, route, estimate, zone, starts_at AS "startsAt",
        search_id AS "attemptId", search_paused AS paused, master_id AS "masterId",
-       assignment_id AS "assignmentId"
+       assignment_id AS "assignmentId", proposed_change AS "proposedChange", visit_result AS "visitResult"
      FROM service_requests WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2) FOR UPDATE`,
     [id, ownerId ?? null],
   )
@@ -65,12 +79,18 @@ export async function startSearch(client: PoolClient, requestId: string, attempt
 export async function notifyRequest(
   client: PoolClient,
   request: AssignmentRequest,
-  message: ChannelMessage,
+  message: ChannelMessage | { requestChange: true },
   route = request.route,
 ) {
   await enqueueJob(client, {
     kind: 'deliver_message',
-    payload: { requestId: request.id, requestVersion: request.version + 1, route, message },
+    payload: {
+      requestId: request.id,
+      requestVersion: request.version + 1,
+      requestRecipient: route === request.route ? 'client' : 'master',
+      route,
+      ...('requestChange' in message ? message : { message }),
+    },
   })
 }
 
@@ -93,7 +113,7 @@ export async function endAssignment(
   client: PoolClient,
   request: AssignmentRequest,
   outcome: 'completed' | 'cancelled' | 'declined' | 'rescheduled' | 'no_work',
-  actor: string,
+  actor: string | null,
   reason?: string,
 ) {
   if (!request.assignmentId || !request.masterId) {
