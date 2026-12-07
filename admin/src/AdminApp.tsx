@@ -3,9 +3,11 @@ import { Link, Navigate, NavLink, Route, Routes, useParams } from 'react-router'
 import type { StaffAccount } from '../../server/src/admin/staff'
 import { AdminRequestError, adminRequest, messageForError, sessionEnded } from './admin-api'
 import { useAdminAction } from './admin-data'
+import { AnalyticsPage } from './AnalyticsPage'
 import { AuditPage } from './AuditPage'
 import {
   adminNavigationLabel,
+  analyticsText,
   appName,
   auditTitle,
   backToAdminLabel,
@@ -36,6 +38,7 @@ const links = [
   ['/requests', registryText.title],
   ['/masters', mastersTitle],
   ['/price', priceTitle],
+  ['/analytics', analyticsText.title],
   ['/staff', staffTitle],
   ['/settings', settingsTitle],
   ['/audit', auditTitle],
@@ -170,6 +173,7 @@ export function AdminApp() {
               <Route path="masters/:id" element={<MasterRoute />} />
               <Route path="price" element={<PricePage />} />
               <Route path="price/versions/:version" element={<PriceVersionPage />} />
+              <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="staff" element={<StaffPage current={account} />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="audit" element={<AuditPage />} />

@@ -94,7 +94,7 @@ function refundedAmount(payment: Pick<Payment, 'refunds'>) {
   return payment.refunds.reduce((total, refund) => total + refund.amount, 0)
 }
 
-function effectiveEnd(payment: Pick<Payment, 'amount' | 'refunds' | 'endAt'>) {
+export function effectiveEnd(payment: Pick<Payment, 'amount' | 'refunds' | 'endAt'>) {
   const lastRefund = payment.refunds.at(-1)
   if (lastRefund && refundedAmount(payment) === payment.amount && lastRefund.at < payment.endAt) {
     return lastRefund.at
