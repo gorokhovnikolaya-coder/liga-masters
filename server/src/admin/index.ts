@@ -1,5 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import type { Pool, PoolClient } from 'pg'
+import { saveExpense, type Expense, type ExpenseFields } from '../analytics/expenses.ts'
+import { readAnalytics, type AnalyticsFilters } from '../analytics/index.ts'
 import { recordOperation } from '../audit.ts'
 import {
   adminCannotDisableSelf,
@@ -49,6 +51,9 @@ import {
   type RefundFields,
 } from '../subscriptions/index.ts'
 import {
+  analyticsQuery,
+  expenseBody,
+  expenseUpdateBody,
   idParams,
   invitationBody,
   interventionBody,
@@ -560,6 +565,66 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
         }
         return version
       }),
+  )
+
+  app.get<{ Querystring: AnalyticsFilters }>(
+    '/analytics',
+    { schema: { querystring: analyticsQuery } },
+    (request, reply) =>
+      withStaff(request, reply, async (client) => {
+        const report = await readAnalytics(client, request.query)
+        if (!report) {
+          reply.code(400)
+          return { error: invalidRequestMessage }
+        }
+        return report
+      }),
+  )
+
+  app.post<{ Body: ExpenseFields }>(
+    '/analytics/expenses',
+    { schema: { body: expenseBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, staff) => {
+        const expense = await saveExpense(client, staff.id, request.body)
+        if (!expense) {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        reply.code(201)
+        return expense
+      }),
+  )
+
+  app.put<{ Params: IdParam; Body: Omit<Expense, 'id'> }>(
+    '/analytics/expenses/:id',
+    { schema: { params: idParams, body: expenseUpdateBody } },
+    async (request, reply) => {
+      try {
+        return await withStaff(request, reply, async (client, staff) => {
+          const { version, ...fields } = request.body
+          const expense = await saveExpense(client, staff.id, fields, {
+            id: request.params.id,
+            version,
+          })
+          if (!expense) {
+            reply.code(409)
+            return { error: adminConflict }
+          }
+          return expense
+        })
+      } catch (error) {
+        if (
+          error &&
+          typeof error === 'object' &&
+          'constraint' in error &&
+          error.constraint === 'acquisition_expenses_day_source'
+        ) {
+          return reply.code(409).send({ error: adminConflict })
+        }
+        throw error
+      }
+    },
   )
 
   app.get<{ Querystring: { before?: string } }>(

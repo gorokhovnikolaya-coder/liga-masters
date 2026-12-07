@@ -1,3 +1,4 @@
+import { unknownSourceFilter } from '../analytics/constants.ts'
 import { maxPrice } from '../price/types.ts'
 import { maximumPaymentAmount } from '../subscriptions/constants.ts'
 import { passwordMaxLength, passwordMinLength, usernamePattern } from './staff.ts'
@@ -123,6 +124,24 @@ export const paymentVoidBody = objectSchema({ version, reason })
 
 const requestNumber = { type: 'string', pattern: '^[1-9][0-9]{0,18}$' }
 const day = { type: 'string', format: 'date', minLength: 10, maxLength: 10 }
+const expenseFields = {
+  day,
+  source: { anyOf: [code, { type: 'null' }] },
+  amount: integerSchema(0, 2_147_483_647),
+}
+export const expenseBody = objectSchema(expenseFields)
+export const expenseUpdateBody = objectSchema({ ...expenseFields, version })
+export const analyticsQuery = objectSchema(
+  {
+    from: day,
+    to: day,
+    channel: code,
+    source: { anyOf: [code, { const: unknownSourceFilter }] },
+    zone: code,
+    category: code,
+  },
+  [],
+)
 export const registryQuery = objectSchema(
   {
     number: requestNumber,

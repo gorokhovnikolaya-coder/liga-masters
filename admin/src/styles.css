@@ -386,3 +386,29 @@ tbody tr:last-child > * {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+.analytics-page > h1 {
+  margin-bottom: 0;
+}
+
+.analytics-metrics {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.analytics-metrics > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 4px;
+  border-bottom: 1px solid #d5ded6;
+}
+
+.analytics-metrics dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
