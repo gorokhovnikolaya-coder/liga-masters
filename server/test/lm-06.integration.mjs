@@ -7,6 +7,7 @@ import { readDatabaseUrl } from '../src/config.ts'
 import { createPool, inTransaction } from '../src/db.ts'
 import { enqueueJob } from '../src/jobs/store.ts'
 import { createWorker } from '../src/jobs/worker.ts'
+import { receiveEvent } from '../src/messaging/inbox.ts'
 import { createTelegramAdapter } from '../src/messaging/telegram.ts'
 import { createTestAdapter } from '../src/messaging/test-adapter.ts'
 import { migrateDatabase } from '../src/migrations.ts'
@@ -793,4 +794,286 @@ test('Сценарии 5 и 10: закрытие визита проверяет
   } finally {
     await app.close()
   }
+})
+
+function dispatchBetweenMessengers() {
+  const delivered = []
+  const adapters = ['telegram', 'max'].map((name) => ({
+    channel: name,
+    botId: name + '-bot',
+    async send(destinationId, message) {
+      delivered.push({ channel: name, destinationId, message })
+      return { status: 'sent' }
+    },
+  }))
+  function restart(rejectDestination) {
+    return newWorker([
+      channel.adapter,
+      ...adapters.map((adapter) => ({
+        ...adapter,
+        async send(destinationId, message) {
+          if (
+            destinationId === rejectDestination &&
+            message.buttons?.some(({ value }) => value.startsWith('/offer '))
+          ) {
+            return { status: 'permanent_failure', reason: 'provider_rejected' }
+          }
+          return adapter.send(destinationId, message)
+        },
+      })),
+    ])
+  }
+  const worker = restart()
+  async function incoming(name, id, action) {
+    await receiveEvent(pool, {
+      eventId: String(++sequence),
+      externalUserId: id,
+      route: { channel: name, botId: name + '-bot', destinationId: id },
+      action,
+    })
+  }
+  function last(id) {
+    return delivered.findLast((item) => item.destinationId === id)
+  }
+  async function command(name, id, text) {
+    await incoming(name, id, { kind: 'text', text })
+    await drain(worker)
+    return last(id).message.text
+  }
+
+  return { delivered, incoming, command, last, worker, restart }
+}
+
+test('15в–15г. Подтверждение связывает профили, смена канала сохраняет открытое предложение', async (t) => {
+  await isolate()
+  const previousUsername = process.env.MAX_BOT_USERNAME
+  process.env.MAX_BOT_USERNAME = 'test_bot'
+  t.after(() => {
+    if (previousUsername === undefined) {
+      delete process.env.MAX_BOT_USERNAME
+    } else {
+      process.env.MAX_BOT_USERNAME = previousUsername
+    }
+  })
+
+  const telegramId = 'telegram-master-max'
+  const maxId = 'max-master'
+  const { id: masterId } = await addMaster(telegramId, {
+    channel: 'telegram',
+    botId: 'telegram-bot',
+    paid: true,
+  })
+  const { delivered, incoming, command, last, worker, restart } = dispatchBetweenMessengers()
+
+  const oldRequest = await addRequest('before-max')
+  await drain(worker)
+  const oldOffer = delivered.at(-1)
+  assert.equal(oldOffer.channel, 'telegram')
+  assert.match(oldOffer.message.buttons[0].value, /^\/offer a /)
+  async function issueLink() {
+    const link = await command('telegram', telegramId, '/max-link')
+    assert.match(link, /https:\/\/max\.ru\//)
+    return new URL(link.match(/https:\/\/max\.ru\/\S+/)[0]).searchParams.get('start')
+  }
+
+  await command('telegram', telegramId, '/master')
+  assert.ok(last(telegramId).message.buttons.some(({ value }) => value === '/max-link'))
+  const expired = await issueLink()
+  await pool.query(
+    "UPDATE master_invitations SET expires_at = now() - interval '1 minute' WHERE master_id = $1",
+    [masterId],
+  )
+  await incoming('max', maxId, { kind: 'start', payload: expired })
+  await drain(worker)
+  assert.match(last(maxId).message.text, /недоступно/)
+
+  const payload = await issueLink()
+  await addMaster('other-max-master', { channel: 'max', botId: 'max-bot' })
+  await incoming('max', 'other-max-master', { kind: 'start', payload })
+  await drain(worker)
+  assert.match(last('other-max-master').message.text, /недоступно/)
+  await pool.query("UPDATE master_profiles SET status = 'paused' WHERE name = 'other-max-master'")
+
+  const maxClientRequest = await addRequest('max-client-history')
+  await pool.query(
+    `UPDATE service_requests SET user_id = a.user_id, channel = 'max', status = 'waiting_time',
+       route = jsonb_build_object('channel', 'max', 'botId', 'max-bot', 'destinationId', a.external_user_id)
+     FROM channel_accounts a WHERE service_requests.id = $1 AND a.channel = 'max' AND a.external_user_id = $2`,
+    [maxClientRequest, maxId],
+  )
+  await incoming('max', maxId, { kind: 'start', payload })
+  await drain(worker)
+  const confirm = delivered.at(-1).message.text.match(/\/max-confirm [A-Za-z0-9_-]+/)?.[0]
+  assert.ok(confirm)
+  assert.match(await command('max', maxId, '/master'), /недоступно/)
+  assert.match(await command('telegram', 'another-telegram', confirm), /недоступно/)
+  await Promise.all([
+    incoming('telegram', telegramId, { kind: 'text', text: confirm }),
+    incoming('telegram', telegramId, { kind: 'text', text: confirm }),
+  ])
+  await Promise.all([worker.processNext(), worker.processNext()])
+  await drain(worker)
+  assert.equal(delivered.filter(({ message }) => /MAX подключён/.test(message.text)).length, 1)
+  await command('max', maxId, '/master')
+  assert.ok(last(maxId).message.buttons.some(({ value }) => value === '/offer-channel'))
+  assert.match(await command('max', maxId, '/subscription'), /Подписка активна/)
+  assert.match(await command('max', maxId, '/schedule'), /08:00.*20:00/)
+  await command('max', maxId, '/mine')
+  assert.ok(last(maxId).message.buttons.some(({ value }) => value.includes(maxClientRequest)))
+  await command('telegram', telegramId, '/mine')
+  assert.ok(!last(telegramId).message.buttons.some(({ value }) => value.includes(maxClientRequest)))
+
+  await incoming('max', 'other-max', { kind: 'start', payload })
+  await drain(worker)
+  assert.match(await command('max', 'other-max', '/master'), /недоступно/)
+  await command('telegram', telegramId, '/offer-channel max')
+  await command('max', maxId, oldOffer.message.buttons[0].value)
+  assert.equal((await request(oldRequest)).status, 'waiting_assignment')
+  await command('telegram', telegramId, oldOffer.message.buttons[0].value)
+  assert.equal((await request(oldRequest)).master_id, masterId)
+
+  const nextRequest = await addRequest('after-max', new Date(start.getTime() + 3_600_000))
+  await drain(worker)
+  const nextOffer = delivered.at(-1)
+  assert.equal(nextOffer.channel, 'max')
+  assert.equal(nextOffer.destinationId, maxId)
+  await command('max', maxId, '/offer-channel telegram')
+  const overlappingRequest = await addRequest(
+    'overlapping-max',
+    new Date(start.getTime() + 5_400_000),
+  )
+  await drain(worker)
+  const overlappingOffer = last(telegramId)
+  assert.match(overlappingOffer.message.buttons[0].value, /^\/offer a /)
+  await Promise.all([
+    incoming('max', maxId, { kind: 'button', value: nextOffer.message.buttons[0].value }),
+    incoming('telegram', telegramId, {
+      kind: 'button',
+      value: overlappingOffer.message.buttons[0].value,
+    }),
+  ])
+  await Promise.all([worker.processNext(), worker.processNext()])
+  await drain(worker)
+  const results = await Promise.all([request(nextRequest), request(overlappingRequest)])
+  assert.deepEqual(
+    results.filter(({ status }) => status === 'confirmed').map(({ master_id }) => master_id),
+    [masterId],
+  )
+
+  await command('max', maxId, '/offer-channel max')
+  const later = new Date(start.getTime() + 10_800_000)
+  const declinedRequest = await addRequest('declined-max', later)
+  await drain(worker)
+  await command(
+    'max',
+    maxId,
+    last(maxId).message.buttons.find(({ value }) => value.startsWith('/offer d ')).value,
+  )
+  assert.equal((await offers(declinedRequest))[0].status, 'declined')
+  assert.equal((await request(declinedRequest)).status, 'waiting_time')
+
+  const expiredRequest = await addRequest('expired-max', later)
+  await drain(worker)
+  const [expiring] = await offers(expiredRequest)
+  await pool.query("UPDATE request_offers SET expires_at = now() - interval '1 ms' WHERE id = $1", [
+    expiring.id,
+  ])
+  await pool.query(
+    "UPDATE jobs SET available_at = now() WHERE kind = 'expire_offer' AND payload->>'offerId' = $1",
+    [expiring.id],
+  )
+  await drain(restart())
+  assert.equal((await offers(expiredRequest))[0].status, 'expired')
+  assert.equal((await request(expiredRequest)).status, 'waiting_time')
+
+  const failedRequest = await addRequest('failed-max', later)
+  await drain(restart(maxId))
+  assert.deepEqual(
+    (await offers(failedRequest)).map(({ route, status }) => [route.channel, status]),
+    [['max', 'delivery_failed']],
+  )
+  assert.equal((await request(failedRequest)).status, 'waiting_time')
+})
+
+test('15г–15д. Первичное подключение в MAX, ручное предложение и завершение визита', async (t) => {
+  await isolate()
+  const { incoming, command, last, worker } = dispatchBetweenMessengers()
+  const maxId = 'new-master-in-max'
+  const app = createApp({ pool })
+  t.after(() => app.close())
+  const cookie = await signInAdmin(app)
+  const admin = (method, path, payload) =>
+    app.inject({ method, url: '/api/v1/admin' + path, headers: { cookie }, payload })
+  const fields = {
+    name: 'Мастер MAX',
+    contact: '',
+    contactMethod: 'phone',
+    categories: ['electric'],
+    specializations: [],
+    zones: ['center'],
+    diagnostic: true,
+    verified: false,
+    status: 'pending',
+  }
+  const created = await admin('POST', '/masters', fields)
+  assert.equal(created.statusCode, 201, created.body)
+  const { id: masterId, version } = created.json()
+  const path = '/masters/' + masterId
+  const invited = await admin('POST', path + '/invitation', { minutes: 30 })
+  assert.equal(invited.statusCode, 201, invited.body)
+  await incoming('max', maxId, { kind: 'start', payload: invited.json().token })
+  await drain(worker)
+  assert.match(last(maxId).message.text, /привязано/)
+  const activated = await admin('PUT', path, {
+    ...fields,
+    version,
+    status: 'active',
+    verified: true,
+  })
+  assert.equal(activated.statusCode, 200, activated.body)
+  for (let day = 1; day <= 7; day++) {
+    await command('max', maxId, '/week ' + day + ' 08:00-20:00')
+  }
+
+  const id = await addRequest('manual-client-for-max')
+  const actionsPath = '/requests/' + id + '/actions'
+  const pause = await admin('POST', actionsPath, {
+    action: 'pause',
+    version: (await request(id)).version,
+    reason: 'Проверка',
+  })
+  assert.equal(pause.statusCode, 200, pause.body)
+  const offered = await admin('POST', actionsPath, {
+    action: 'offer',
+    version: (await request(id)).version,
+    masterId,
+    reason: 'Проверка',
+  })
+  assert.equal(offered.statusCode, 200, offered.body)
+  await drain(worker)
+  assert.equal((await offers(id))[0].route.channel, 'max')
+  async function press(label) {
+    const found = last(maxId).message.buttons?.find((button) => label.test(button.label))
+    assert.ok(found, last(maxId).message.text)
+    await incoming('max', maxId, { kind: 'button', value: found.value })
+    await drain(worker)
+  }
+  await press(/^Принять$/)
+  assert.equal((await request(id)).master_id, masterId)
+  await pool.query(
+    "UPDATE service_requests SET starts_at = now() - interval '1 minute' WHERE id = $1",
+    [id],
+  )
+  await press(/^Открыть визит$/)
+  assert.match(last(maxId).message.text, /Секретный адрес/)
+  await press(/^Работы выполнены$/)
+  await command('max', maxId, '1500')
+  await press(/^Неизвестно$/)
+  await press(/^Без изменений$/)
+  assert.equal((await request(id)).status, 'completed')
+  const { rows } = await pool.query('SELECT outcome FROM master_trials WHERE master_id = $1', [
+    masterId,
+  ])
+  assert.deepEqual(rows, [{ outcome: 'completed' }])
+  assert.match(messages('manual-client-for-max').at(-1).text, /Выполнена/)
 })

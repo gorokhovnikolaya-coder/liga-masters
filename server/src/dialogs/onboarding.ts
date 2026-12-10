@@ -1,11 +1,19 @@
 import { readPilotSettings } from '../admin/settings.ts'
 import { startDialogPrompt, welcomeDialogMessage } from '../constants.ts'
 import {
+  confirmMaxLink,
+  invitationTokenPattern,
+  issueMaxLink,
   masterInvitationPrefix,
+  masterMaxLinkPrefix,
+  openMaxLink,
   readActiveMaster,
+  readOfferChannels,
   redeemInvitation,
+  resolveMasterUserId,
   saveMasterAvailability,
   saveMasterContact,
+  saveOfferChannel,
 } from '../masters/index.ts'
 import { visitsButton } from '../requests/visits.ts'
 import { formatIntervals, isCalendarDate, isWeekday, parseIntervals } from '../schedule/index.ts'
@@ -24,6 +32,14 @@ import {
   masterScheduleFormat,
   masterScheduleHelp,
   masterUnavailable,
+  maxLinkAccepted,
+  maxLinkButton,
+  maxLinkConfirmation,
+  maxLinkInstructions,
+  maxLinkUnavailable,
+  offerChannelButton,
+  offerChannelLabels,
+  offerChannelPrompt,
   profileHelpLabel,
   scheduleLabel,
   subscriptionLabel,
@@ -50,9 +66,22 @@ const masterButtons = [
 
 export const onboardingConversation: ConversationHandler = async (client, context) => {
   const { event, state, userId } = context
-  const { action } = event
+  const { action, route } = event
+  const masterUserId = await resolveMasterUserId(client, userId, route.channel)
 
   if (action.kind === 'start') {
+    if (action.payload?.startsWith(masterMaxLinkPrefix)) {
+      const confirmation =
+        route.channel === 'max' &&
+        invitationTokenPattern.test(action.payload.slice(masterMaxLinkPrefix.length)) &&
+        (await openMaxLink(client, userId, action.payload))
+      return {
+        text: confirmation
+          ? maxLinkConfirmation + '\n/max-confirm ' + confirmation
+          : maxLinkUnavailable,
+        buttons: [clientButton],
+      }
+    }
     if (action.payload?.startsWith(masterInvitationPrefix)) {
       await saveDialogState(client, context, {
         ...state,
@@ -61,8 +90,8 @@ export const onboardingConversation: ConversationHandler = async (client, contex
         visitForm: undefined,
       })
       const accepted =
-        /^[A-Za-z0-9_-]{43}$/.test(action.payload.slice(masterInvitationPrefix.length)) &&
-        (await redeemInvitation(client, userId, action.payload))
+        invitationTokenPattern.test(action.payload.slice(masterInvitationPrefix.length)) &&
+        (await redeemInvitation(client, userId, action.payload, route.channel))
       return {
         text: accepted ? invitationAccepted : invitationRejected,
         buttons: [clientButton, masterButton],
@@ -78,7 +107,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
       visitForm: undefined,
       ...(source ? { source } : {}),
     })
-    const master = await readActiveMaster(client, userId)
+    const master = await readActiveMaster(client, masterUserId)
     return {
       text: welcomeDialogMessage,
       buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
@@ -88,6 +117,15 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   const [command, ...args] = (action.kind === 'text' ? action.text : action.value)
     .trim()
     .split(/\s+/)
+  if (command === '/max-confirm') {
+    const [confirmation] = args
+    const accepted =
+      route.channel === 'telegram' &&
+      invitationTokenPattern.test(confirmation ?? '') &&
+      (await confirmMaxLink(client, userId, route.botId, confirmation))
+    return { text: accepted ? maxLinkAccepted : maxLinkUnavailable, buttons: [masterButton] }
+  }
+
   if (command === '/client') {
     await saveDialogState(client, context, {
       ...state,
@@ -95,14 +133,14 @@ export const onboardingConversation: ConversationHandler = async (client, contex
       draftOpen: false,
       visitForm: undefined,
     })
-    const master = await readActiveMaster(client, userId)
+    const master = await readActiveMaster(client, masterUserId)
     return {
       text: welcomeDialogMessage,
       buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
     }
   }
 
-  const visit = await handleMasterVisits(client, context, command, args)
+  const visit = await handleMasterVisits(client, context, masterUserId, command, args)
   if (visit) {
     return visit.message
   }
@@ -116,9 +154,23 @@ export const onboardingConversation: ConversationHandler = async (client, contex
     return draft
   }
 
+  const username = process.env.MAX_BOT_USERNAME
+  const canIssueMaxLink =
+    route.channel === 'telegram' && Boolean(username && /^[A-Za-z0-9_]+$/.test(username))
+  if (command === '/max-link') {
+    const token = canIssueMaxLink && (await issueMaxLink(client, userId, route.botId))
+    return {
+      text: token
+        ? maxLinkInstructions + '\nhttps://max.ru/' + username + '?start=' + token
+        : maxLinkUnavailable,
+      buttons: [masterButton],
+    }
+  }
+
   if (
     ![
       '/master',
+      '/offer-channel',
       '/schedule',
       '/week',
       '/date',
@@ -131,16 +183,46 @@ export const onboardingConversation: ConversationHandler = async (client, contex
     return { text: startDialogPrompt }
   }
 
-  const master = await readActiveMaster(client, userId)
+  const master = await readActiveMaster(client, masterUserId)
   if (!master) {
     return { text: masterUnavailable, buttons: [clientButton] }
+  }
+
+  if (command === '/offer-channel') {
+    const channels = await readOfferChannels(client, master.id)
+    const selected = channels.find(({ channel }) => channel === args[0])
+    if (selected && !selected.preferred) {
+      await saveOfferChannel(client, masterUserId, master.id, selected.channel)
+    }
+    const current = selected ?? channels.find(({ preferred }) => preferred)
+    return {
+      text: current
+        ? offerChannelPrompt + ' ' + offerChannelLabels[current.channel]
+        : masterUnavailable,
+      buttons: [
+        ...channels
+          .filter(({ channel }) => channel !== current?.channel)
+          .map(({ channel }) => ({
+            label: offerChannelLabels[channel],
+            value: '/offer-channel ' + channel,
+          })),
+        masterButton,
+      ],
+    }
   }
 
   if (command === '/master') {
     if (state.draftOpen === true || state.visitForm) {
       await saveDialogState(client, context, { ...state, draftOpen: false, visitForm: undefined })
     }
-    return { text: masterMenuTitle, buttons: masterButtons }
+    return {
+      text: masterMenuTitle,
+      buttons: [
+        ...masterButtons,
+        ...(canIssueMaxLink && !master.maxLinked ? [maxLinkButton] : []),
+        ...(master.maxLinked ? [offerChannelButton] : []),
+      ],
+    }
   }
   if (command === '/subscription') {
     const access = await readMasterAccess(client, master.id)
@@ -161,7 +243,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
     }
 
     const field = command === '/name' ? 'name' : 'contact'
-    await saveMasterContact(client, userId, master.id, field, value)
+    await saveMasterContact(client, masterUserId, master.id, field, value)
     return { text: masterSaved, buttons: masterButtons }
   }
 
@@ -195,7 +277,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
 
   await saveMasterAvailability(
     client,
-    userId,
+    masterUserId,
     master.id,
     weekday ? 'weekly' : 'exceptions',
     key,

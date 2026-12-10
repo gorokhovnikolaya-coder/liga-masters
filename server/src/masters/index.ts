@@ -25,6 +25,8 @@ export interface MasterProfile extends MasterFields {
 }
 
 export const masterInvitationPrefix = 'invite_'
+export const masterMaxLinkPrefix = 'maxlink_'
+export const invitationTokenPattern = /^[A-Za-z0-9_-]{43}$/
 
 const profileColumns = `id, user_id IS NOT NULL AS linked, name, contact, contact_method AS "contactMethod",
                         categories, specializations, zones, diagnostic, verified, status, weekly, exceptions, version`
@@ -172,7 +174,20 @@ export async function revokeInvitation(client: PoolClient, staffId: string, id: 
   return true
 }
 
-export async function redeemInvitation(client: PoolClient, userId: string, token: string) {
+async function hasMasterProfile(client: PoolClient, userId: string) {
+  const { rowCount } = await client.query(
+    'SELECT 1 FROM master_profiles WHERE user_id = $1 OR max_user_id = $1',
+    [userId],
+  )
+  return Boolean(rowCount)
+}
+
+export async function redeemInvitation(
+  client: PoolClient,
+  userId: string,
+  token: string,
+  channel: string,
+) {
   const tokenHash = hashToken(token)
   const invitation = await client.query<{ master_id: string }>(
     'SELECT master_id FROM master_invitations WHERE token_hash = $1',
@@ -186,28 +201,157 @@ export async function redeemInvitation(client: PoolClient, userId: string, token
   // Сериализуем привязки одного пользователя, даже если у него появятся аккаунты в нескольких каналах.
   await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
   const master = await lockMaster(client, id)
-  const existing = await client.query('SELECT 1 FROM master_profiles WHERE user_id = $1', [userId])
-  if (!master || master.linked || existing.rowCount) {
+  if (!master || master.linked || (await hasMasterProfile(client, userId))) {
     return false
   }
 
   const redemption = await client.query(
     `UPDATE master_invitations SET redeemed_at = clock_timestamp()
-     WHERE token_hash = $1 AND expires_at > clock_timestamp() AND redeemed_at IS NULL AND revoked_at IS NULL`,
+     WHERE token_hash = $1 AND telegram_bot_id IS NULL
+       AND expires_at > clock_timestamp() AND redeemed_at IS NULL AND revoked_at IS NULL`,
     [tokenHash],
   )
   if (!redemption.rowCount) {
     return false
   }
 
-  await client.query('UPDATE master_profiles SET user_id = $1 WHERE id = $2', [userId, id])
+  await client.query('UPDATE master_profiles SET user_id = $1, offer_channel = $3 WHERE id = $2', [
+    userId,
+    id,
+    channel,
+  ])
   await recordOperation(client, { userId }, 'invitation.redeemed', id, {})
   return true
 }
 
+export async function issueMaxLink(client: PoolClient, userId: string, telegramBotId: string) {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT id FROM master_profiles
+     WHERE user_id = $1 AND status = 'active' AND max_user_id IS NULL FOR UPDATE`,
+    [userId],
+  )
+  const masterId = rows[0]?.id
+  if (!masterId) {
+    return
+  }
+
+  await revokeOpenInvitations(client, masterId)
+  const token = masterMaxLinkPrefix + newToken()
+  await client.query(
+    `INSERT INTO master_invitations (token_hash, master_id, expires_at, telegram_bot_id)
+     VALUES ($1, $2, clock_timestamp() + interval '15 minutes', $3)`,
+    [hashToken(token), masterId, telegramBotId],
+  )
+  await recordOperation(client, { userId }, 'master.max_link_issued', masterId, {})
+  return token
+}
+
+export async function openMaxLink(client: PoolClient, userId: string, token: string) {
+  if (await hasMasterProfile(client, userId)) {
+    return
+  }
+
+  const confirmation = newToken()
+  const { rowCount } = await client.query(
+    `UPDATE master_invitations SET max_candidate_id = $2, confirmation_hash = $3
+     WHERE token_hash = $1 AND telegram_bot_id IS NOT NULL AND max_candidate_id IS NULL
+       AND expires_at > clock_timestamp() AND redeemed_at IS NULL AND revoked_at IS NULL`,
+    [hashToken(token), userId, hashToken(confirmation)],
+  )
+  if (rowCount) {
+    return confirmation
+  }
+}
+
+export async function confirmMaxLink(
+  client: PoolClient,
+  userId: string,
+  telegramBotId: string,
+  confirmation: string,
+) {
+  const confirmationHash = hashToken(confirmation)
+  const {
+    rows: [invitation],
+  } = await client.query<{ master_id: string; max_candidate_id: string }>(
+    `SELECT i.master_id, i.max_candidate_id FROM master_invitations i
+     JOIN master_profiles m ON m.id = i.master_id
+     WHERE i.confirmation_hash = $1 AND m.user_id = $2 AND i.telegram_bot_id = $3`,
+    [confirmationHash, userId, telegramBotId],
+  )
+  if (!invitation) {
+    return false
+  }
+
+  const { master_id: masterId, max_candidate_id: maxUserId } = invitation
+  await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [maxUserId])
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM master_profiles WHERE id = $1 AND user_id = $2 AND status = 'active'
+     AND max_user_id IS NULL FOR UPDATE`,
+    [masterId, userId],
+  )
+  if (!rowCount || (await hasMasterProfile(client, maxUserId))) {
+    return false
+  }
+
+  const redemption = await client.query(
+    `UPDATE master_invitations SET redeemed_at = clock_timestamp()
+     WHERE confirmation_hash = $1 AND expires_at > clock_timestamp()
+       AND redeemed_at IS NULL AND revoked_at IS NULL`,
+    [confirmationHash],
+  )
+  if (!redemption.rowCount) {
+    return false
+  }
+
+  await client.query(
+    `UPDATE master_profiles SET max_user_id = $2, offer_channel = 'telegram', version = version + 1
+     WHERE id = $1`,
+    [masterId, maxUserId],
+  )
+  await recordOperation(client, { userId }, 'master.max_linked', masterId, {})
+  return true
+}
+
+export async function resolveMasterUserId(client: PoolClient, userId: string, channel: string) {
+  if (channel !== 'max') {
+    return userId
+  }
+
+  const { rows } = await client.query<{ user_id: string }>(
+    'SELECT user_id FROM master_profiles WHERE max_user_id = $1',
+    [userId],
+  )
+  return rows[0]?.user_id ?? userId
+}
+
+export async function readOfferChannels(client: PoolClient, masterId: string) {
+  const { rows } = await client.query<{ channel: 'telegram' | 'max'; preferred: boolean }>(
+    `SELECT DISTINCT channel, preferred FROM master_channel_routes
+     WHERE master_id = $1 AND channel IN ('telegram', 'max') ORDER BY channel DESC`,
+    [masterId],
+  )
+  return rows
+}
+
+export async function saveOfferChannel(
+  client: PoolClient,
+  userId: string,
+  masterId: string,
+  channel: 'telegram' | 'max',
+) {
+  await client.query(
+    'UPDATE master_profiles SET offer_channel = $2, version = version + 1 WHERE id = $1',
+    [masterId, channel],
+  )
+  await recordOperation(client, { userId }, 'master.offer_channel', masterId, { channel })
+}
+
 export async function readActiveMaster(client: PoolClient, userId: string) {
-  const { rows } = await client.query<Omit<MasterProfile, 'invitationExpiresAt'>>(
-    `SELECT ${profileColumns} FROM master_profiles WHERE user_id = $1 AND status = 'active' FOR UPDATE`,
+  const { rows } = await client.query<
+    Omit<MasterProfile, 'invitationExpiresAt'> & { maxLinked: boolean }
+  >(
+    `SELECT ${profileColumns}, max_user_id IS NOT NULL AS "maxLinked"
+     FROM master_profiles WHERE user_id = $1 AND status = 'active' FOR UPDATE`,
     [userId],
   )
   return rows[0]
