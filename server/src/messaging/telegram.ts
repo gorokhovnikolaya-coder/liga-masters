@@ -107,6 +107,15 @@ export const registerTelegramWebhook: FastifyPluginAsync<{
           await reply.code(403).send({ error: webhookAccessDeniedMessage })
         }
       },
+      onResponse: async (request, reply) => {
+        if (reply.statusCode >= 400) {
+          request.log.warn({
+            reason: 'webhook_failed',
+            channel: 'telegram',
+            statusCode: reply.statusCode,
+          })
+        }
+      },
       schema: {
         body: {
           type: 'object',

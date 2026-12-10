@@ -51,6 +51,23 @@ export async function enqueueJob(client: PoolClient, job: JobInput & { available
   return rows[0].id
 }
 
+export async function readQueueMetrics(pool: Pool) {
+  const { rows } = await pool.query<{
+    oldestDueJobSeconds: number
+    recentDeliveryFailures: number
+  }>(`
+    SELECT COALESCE((
+      SELECT floor(extract(epoch FROM now() - min(available_at)))::int
+      FROM jobs WHERE status = 'pending' AND available_at <= now()
+    ), 0) AS "oldestDueJobSeconds", (
+      SELECT count(*)::int FROM jobs
+      WHERE kind = 'deliver_message' AND status = 'failed'
+        AND finished_at >= now() - interval '15 minutes'
+    ) AS "recentDeliveryFailures"
+  `)
+  return rows[0]
+}
+
 export async function claimJob(pool: Pool, kinds: JobKind[]) {
   const { rows } = await pool.query<ClaimedJob>(
     `WITH next_job AS (
