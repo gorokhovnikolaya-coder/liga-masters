@@ -1,6 +1,7 @@
-import { readDatabaseUrl, readTelegramConfig } from './config.ts'
+import { readDatabaseUrl, readMaxConfig, readTelegramConfig } from './config.ts'
 import { createPool } from './db.ts'
 import { createWorker } from './jobs/worker.ts'
+import { createMaxAdapter } from './messaging/max.ts'
 import { createTelegramAdapter } from './messaging/telegram.ts'
 import { createDispatchHandlers } from './requests/dispatch.ts'
 
@@ -10,10 +11,15 @@ function logError(details: { jobId?: string; requestId?: string; reason: string 
 
 async function main() {
   const telegram = readTelegramConfig()
+  const max = readMaxConfig()
   const pool = createPool(readDatabaseUrl())
   pool.on('error', () => logError({ reason: 'database_connection_lost' }))
 
   const adapters = telegram ? [createTelegramAdapter(telegram)] : []
+  if (max) {
+    adapters.push(createMaxAdapter(max))
+  }
+
   const worker = createWorker({
     pool,
     adapters,

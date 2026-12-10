@@ -4,6 +4,7 @@ import {
   auditActionLabel,
   auditActionLabels,
   auditActorLabel,
+  auditChannelLabels,
   auditChangesLabel,
   auditFieldLabels,
   auditTargetLabel,
@@ -32,6 +33,9 @@ interface AuditEntry {
 }
 
 function renderValue(key: string, value: unknown) {
+  if (key === 'channel' && typeof value === 'string' && Object.hasOwn(auditChannelLabels, value)) {
+    return auditChannelLabels[value as keyof typeof auditChannelLabels]
+  }
   if (key === 'status' && typeof value === 'string' && Object.hasOwn(masterStatuses, value)) {
     return masterStatuses[value as keyof typeof masterStatuses]
   }

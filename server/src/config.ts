@@ -2,6 +2,8 @@ import {
   apiPortInvalidMessage,
   databasePortInvalidMessage,
   databaseUrlRequiredMessage,
+  maxBotConfigInvalidMessage,
+  maxWebhookSecretInvalidMessage,
   telegramBotTokenInvalidMessage,
   telegramWebhookSecretInvalidMessage,
 } from './constants.ts'
@@ -9,6 +11,12 @@ import {
 export const localDatabaseUrl = 'postgresql://liga:liga-local@127.0.0.1:55432/liga'
 
 export interface TelegramConfig {
+  botId: string
+  token: string
+  webhookSecret: string
+}
+
+export interface MaxConfig {
   botId: string
   token: string
   webhookSecret: string
@@ -57,6 +65,24 @@ export function readTelegramConfig(env = process.env): TelegramConfig | undefine
   }
 
   return { botId, token: botToken, webhookSecret }
+}
+
+export function readMaxConfig(env = process.env): MaxConfig | undefined {
+  const { MAX_BOT_ID: botId, MAX_BOT_TOKEN: token, MAX_WEBHOOK_SECRET: webhookSecret } = env
+
+  if (!botId && !token && !webhookSecret) {
+    return undefined
+  }
+
+  if (!botId || !/^[1-9][0-9]*$/.test(botId) || !token || !/^[!-~]+$/.test(token)) {
+    throw new Error(maxBotConfigInvalidMessage)
+  }
+
+  if (!webhookSecret || !/^[a-zA-Z0-9_-]{5,256}$/.test(webhookSecret)) {
+    throw new Error(maxWebhookSecretInvalidMessage)
+  }
+
+  return { botId, token, webhookSecret }
 }
 
 export function readApiConfig(env = process.env) {
