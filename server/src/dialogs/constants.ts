@@ -40,8 +40,10 @@ export const maxLinkInstructions =
 export const maxLinkConfirmation =
   'Для привязки отправьте эту команду в тот диалог Telegram, где получили ссылку.'
 export const maxLinkAccepted =
-  'MAX подключён к карточке мастера. Новые предложения пока приходят в Telegram. В MAX нажмите «Меню клиента», чтобы открыть «Меню мастера».'
+  'MAX подключён к карточке мастера. Новые предложения пока приходят в Telegram. В MAX нажмите «Клиент», затем «Мастер».'
 export const maxLinkUnavailable =
   'Подключение MAX недоступно. Запросите новую ссылку в меню мастера Telegram.'
 export const offerChannelPrompt = 'Канал новых предложений —'
+export const offerChannelUnavailable =
+  'Канал новых предложений недоступен. Выберите доступный канал.'
 export const offerChannelLabels = { telegram: 'Telegram', max: 'MAX' }

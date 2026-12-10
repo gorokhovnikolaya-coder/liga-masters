@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { changedFields, recordOperation } from '../audit.ts'
+import type { ChannelAdapter } from '../messaging/types.ts'
 import type { Schedule, TimeInterval } from '../schedule/index.ts'
 import { hashToken, newToken } from '../secrets.ts'
 
@@ -324,11 +325,16 @@ export async function resolveMasterUserId(client: PoolClient, userId: string, ch
   return rows[0]?.user_id ?? userId
 }
 
-export async function readOfferChannels(client: PoolClient, masterId: string) {
+export async function readOfferChannels(
+  client: PoolClient,
+  masterId: string,
+  adapters: readonly Pick<ChannelAdapter, 'channel' | 'botId'>[],
+) {
   const { rows } = await client.query<{ channel: 'telegram' | 'max'; preferred: boolean }>(
     `SELECT DISTINCT channel, preferred FROM master_channel_routes
+     JOIN unnest($2::text[], $3::text[]) AS configured(channel, bot_id) USING (channel, bot_id)
      WHERE master_id = $1 AND channel IN ('telegram', 'max') ORDER BY channel DESC`,
-    [masterId],
+    [masterId, adapters.map(({ channel }) => channel), adapters.map(({ botId }) => botId)],
   )
   return rows
 }

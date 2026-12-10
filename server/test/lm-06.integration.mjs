@@ -841,7 +841,7 @@ function dispatchBetweenMessengers() {
     return last(id).message.text
   }
 
-  return { delivered, incoming, command, last, worker, restart }
+  return { adapters, delivered, incoming, command, last, worker, restart }
 }
 
 test('15в–15г. Подтверждение связывает профили, смена канала сохраняет открытое предложение', async (t) => {
@@ -863,7 +863,8 @@ test('15в–15г. Подтверждение связывает профили,
     botId: 'telegram-bot',
     paid: true,
   })
-  const { delivered, incoming, command, last, worker, restart } = dispatchBetweenMessengers()
+  const { adapters, delivered, incoming, command, last, worker, restart } =
+    dispatchBetweenMessengers()
 
   const oldRequest = await addRequest('before-max')
   await drain(worker)
@@ -878,6 +879,11 @@ test('15в–15г. Подтверждение связывает профили,
 
   await command('telegram', telegramId, '/master')
   assert.ok(last(telegramId).message.buttons.some(({ value }) => value === '/max-link'))
+  const telegramOnly = newWorker(adapters.filter(({ channel }) => channel === 'telegram'))
+  await incoming('telegram', telegramId, { kind: 'text', text: '/max-link' })
+  await drain(telegramOnly)
+  assert.match(last(telegramId).message.text, /недоступно/)
+
   const expired = await issueLink()
   await pool.query(
     "UPDATE master_invitations SET expires_at = now() - interval '1 minute' WHERE master_id = $1",
@@ -926,6 +932,17 @@ test('15в–15г. Подтверждение связывает профили,
   await incoming('max', 'other-max', { kind: 'start', payload })
   await drain(worker)
   assert.match(await command('max', 'other-max', '/master'), /недоступно/)
+  const replacementBot = newWorker(
+    adapters.map((adapter) =>
+      adapter.channel === 'max' ? { ...adapter, botId: 'replacement-max-bot' } : adapter,
+    ),
+  )
+  for (const workerWithoutLinkedBot of [telegramOnly, replacementBot]) {
+    await incoming('telegram', telegramId, { kind: 'text', text: '/offer-channel max' })
+    await drain(workerWithoutLinkedBot)
+    assert.match(last(telegramId).message.text, /Канал новых предложений — Telegram/)
+    assert.ok(last(telegramId).message.buttons.every(({ value }) => value !== '/offer-channel max'))
+  }
   await command('telegram', telegramId, '/offer-channel max')
   await command('max', maxId, oldOffer.message.buttons[0].value)
   assert.equal((await request(oldRequest)).status, 'waiting_assignment')

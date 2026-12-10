@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg'
 import { readPilotSettings } from '../admin/settings.ts'
 import { startDialogPrompt, welcomeDialogMessage } from '../constants.ts'
 import {
@@ -15,6 +16,7 @@ import {
   saveMasterContact,
   saveOfferChannel,
 } from '../masters/index.ts'
+import type { ChannelAdapter } from '../messaging/types.ts'
 import { visitsButton } from '../requests/visits.ts'
 import { formatIntervals, isCalendarDate, isWeekday, parseIntervals } from '../schedule/index.ts'
 import { subscriptionAccessLabels } from '../subscriptions/constants.ts'
@@ -40,6 +42,7 @@ import {
   offerChannelButton,
   offerChannelLabels,
   offerChannelPrompt,
+  offerChannelUnavailable,
   profileHelpLabel,
   scheduleLabel,
   subscriptionLabel,
@@ -51,7 +54,7 @@ import {
 import { handleClientDraft } from './client-draft.ts'
 import { clientMenuButtons } from './client-menu.ts'
 import { handleClientRequests } from './client-requests.ts'
-import { saveDialogState, type ConversationHandler } from './index.ts'
+import { saveDialogState, type ConversationContext } from './index.ts'
 import { handleMasterVisits } from './master-visits.ts'
 
 const clientButton = { label: clientMenuLabel, value: '/client' }
@@ -64,17 +67,22 @@ const masterButtons = [
   clientButton,
 ]
 
-export const onboardingConversation: ConversationHandler = async (client, context) => {
+export async function handleOnboarding(
+  client: PoolClient,
+  context: ConversationContext,
+  adapters: readonly ChannelAdapter[],
+) {
   const { event, state, userId } = context
   const { action, route } = event
   const masterUserId = await resolveMasterUserId(client, userId, route.channel)
 
   if (action.kind === 'start') {
-    if (action.payload?.startsWith(masterMaxLinkPrefix)) {
-      const confirmation =
-        route.channel === 'max' &&
-        invitationTokenPattern.test(action.payload.slice(masterMaxLinkPrefix.length)) &&
-        (await openMaxLink(client, userId, action.payload))
+    if (
+      route.channel === 'max' &&
+      action.payload?.startsWith(masterMaxLinkPrefix) &&
+      invitationTokenPattern.test(action.payload.slice(masterMaxLinkPrefix.length))
+    ) {
+      const confirmation = await openMaxLink(client, userId, action.payload)
       return {
         text: confirmation
           ? maxLinkConfirmation + '\n/max-confirm ' + confirmation
@@ -156,7 +164,9 @@ export const onboardingConversation: ConversationHandler = async (client, contex
 
   const username = process.env.MAX_BOT_USERNAME
   const canIssueMaxLink =
-    route.channel === 'telegram' && Boolean(username && /^[A-Za-z0-9_]+$/.test(username))
+    route.channel === 'telegram' &&
+    Boolean(username && /^[A-Za-z0-9_]+$/.test(username)) &&
+    adapters.some(({ channel }) => channel === 'max')
   if (command === '/max-link') {
     const token = canIssueMaxLink && (await issueMaxLink(client, userId, route.botId))
     return {
@@ -189,7 +199,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
   }
 
   if (command === '/offer-channel') {
-    const channels = await readOfferChannels(client, master.id)
+    const channels = await readOfferChannels(client, master.id, adapters)
     const selected = channels.find(({ channel }) => channel === args[0])
     if (selected && !selected.preferred) {
       await saveOfferChannel(client, masterUserId, master.id, selected.channel)
@@ -198,7 +208,7 @@ export const onboardingConversation: ConversationHandler = async (client, contex
     return {
       text: current
         ? offerChannelPrompt + ' ' + offerChannelLabels[current.channel]
-        : masterUnavailable,
+        : offerChannelUnavailable,
       buttons: [
         ...channels
           .filter(({ channel }) => channel !== current?.channel)

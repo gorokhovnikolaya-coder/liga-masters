@@ -93,7 +93,10 @@ before(async () => {
     {
       ...catalogs,
       zones: [{ code: zoneCode, name: 'Центр' }],
-      sources: [{ code: 'pilot', name: 'Пилот' }],
+      sources: [
+        { code: 'pilot', name: 'Пилот' },
+        { code: 'maxlink_pilot', name: 'Пилот MAX' },
+      ],
       workingHours: schedule('20:00'),
       bookingDays: 2,
       slotMinutes: 60,
@@ -517,7 +520,7 @@ test('15а–15б. Заявка MAX с меткой проходит до под
   await sendMax('text', '/start')
   assert.ok(buttonValue(maxSent.at(-1), 'Новая заявка'))
 
-  await startWorks(client, 'pilot')
+  await startWorks(client, 'maxlink_pilot')
   await client.press(slotLabel)
   const submit = buttonValue(maxSent.at(-1), 'Отправить заявку')
   await sendMax('button', submit)
@@ -546,7 +549,7 @@ test('15а–15б. Заявка MAX с меткой проходит до под
   const [request, ...duplicates] = await requestsFor('9007199254740993')
   assert.equal(duplicates.length, 0)
   assert.equal(request.channel, 'max')
-  assert.equal(request.source, 'pilot')
+  assert.equal(request.source, 'maxlink_pilot')
   assert.equal(request.estimate.knownTotal.min, 160000)
   assert.equal(request.status, 'confirmed')
   assert.match(maxSent.at(-1).text, /Визит подтверждён/)
