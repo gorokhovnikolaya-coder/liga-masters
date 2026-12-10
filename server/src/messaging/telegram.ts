@@ -1,16 +1,10 @@
-import { timingSafeEqual } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 import type { Pool } from 'pg'
 import type { TelegramConfig } from '../config.ts'
 import { webhookAccessDeniedMessage } from '../constants.ts'
 import { receiveEvent } from './inbox.ts'
 import type { ChannelAction, ChannelAdapter, ChannelEvent, DeliveryResult } from './types.ts'
-
-function asObject(input: unknown): Record<string, unknown> | undefined {
-  if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-    return input as Record<string, unknown>
-  }
-}
+import { asObject, matchesSecret } from './webhook.ts'
 
 function numberId(input: unknown) {
   return typeof input === 'number' && Number.isSafeInteger(input) ? String(input) : undefined
@@ -75,19 +69,6 @@ export function readTelegramUpdate(update: unknown, botId: string) {
   }
 
   return { event, callbackId }
-}
-
-function matchesSecret(header: string | string[] | undefined, secret: string) {
-  if (typeof header !== 'string') {
-    return false
-  }
-
-  const receivedSecret = Buffer.from(header)
-  const expectedSecret = Buffer.from(secret)
-  return (
-    receivedSecret.length === expectedSecret.length &&
-    timingSafeEqual(receivedSecret, expectedSecret)
-  )
 }
 
 export const registerTelegramWebhook: FastifyPluginAsync<{

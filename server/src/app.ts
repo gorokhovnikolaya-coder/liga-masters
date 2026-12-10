@@ -1,17 +1,19 @@
 import Fastify from 'fastify'
 import type { Pool } from 'pg'
 import { registerAdminRoutes } from './admin/index.ts'
-import type { TelegramConfig } from './config.ts'
+import type { MaxConfig, TelegramConfig } from './config.ts'
 import { invalidRequestMessage, serviceUnavailableMessage } from './constants.ts'
+import { registerMaxWebhook } from './messaging/max.ts'
 import { registerTelegramWebhook } from './messaging/telegram.ts'
 
 export interface AppOptions {
   pool: Pool
   telegram?: TelegramConfig
+  max?: MaxConfig
   logger?: boolean
 }
 
-export function createApp({ pool, telegram, logger = false }: AppOptions) {
+export function createApp({ pool, telegram, max, logger = false }: AppOptions) {
   const app = Fastify({
     logger,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
@@ -38,6 +40,10 @@ export function createApp({ pool, telegram, logger = false }: AppOptions) {
 
   if (telegram) {
     app.register(registerTelegramWebhook, { pool, config: telegram })
+  }
+
+  if (max) {
+    app.register(registerMaxWebhook, { pool, config: max })
   }
 
   return app

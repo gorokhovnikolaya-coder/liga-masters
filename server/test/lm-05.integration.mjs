@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
+import { hashPassword } from '../src/admin/staff.ts'
 import { createApp } from '../src/app.ts'
 import { readDatabaseUrl } from '../src/config.ts'
 import { createPool } from '../src/db.ts'
 import { createWorker } from '../src/jobs/worker.ts'
+import { createMaxAdapter, registerMaxWebhook } from '../src/messaging/max.ts'
 import { createTelegramAdapter } from '../src/messaging/telegram.ts'
 import { createTestAdapter } from '../src/messaging/test-adapter.ts'
 import { migrateDatabase } from '../src/migrations.ts'
+import { createDispatchHandlers } from '../src/requests/dispatch.ts'
 
 const databaseUrl =
   process.env.LIGA_TEST_DATABASE_URL || readDatabaseUrl({ LIGA_DB_PORT: process.env.LIGA_DB_PORT })
@@ -402,4 +405,179 @@ test('Клиент видит назначенного мастера и под�
     [request.id, updated.search_id],
   )
   assert.equal(queued.rowCount, 1)
+})
+
+test('15а–15б. Заявка MAX с меткой проходит до подтверждения мастером из Telegram', async (t) => {
+  const max = { botId: '456', token: 'test-token', webhookSecret: 'max-test-secret' }
+  const maxApp = createApp({ pool })
+  const maxSent = []
+  const answered = []
+  maxApp.register(registerMaxWebhook, {
+    pool,
+    config: max,
+    async sendRequest(url, init) {
+      assert.equal(url.pathname, '/answers')
+      assert.equal(init.headers.authorization, max.token)
+      answered.push(url.searchParams.get('callback_id'))
+      return Response.json({ success: true })
+    },
+  })
+  t.after(() => maxApp.close())
+
+  const maxAdapter = createMaxAdapter(max, async (url, init) => {
+    assert.equal(url.searchParams.get('user_id'), '9007199254740993')
+    const { text, attachments } = JSON.parse(init.body)
+    const buttons = attachments?.[0].payload.buttons.flat().map(({ text, payload }) => ({
+      label: text,
+      value: payload,
+    }))
+    maxSent.push({ text, buttons })
+    return Response.json({ message: { body: { mid: 'sent-' + maxSent.length } } })
+  })
+
+  const adapters = [telegramAdapter, maxAdapter]
+  const maxWorker = createWorker({ pool, adapters, ...createDispatchHandlers(adapters) })
+  async function drain() {
+    let count = 0
+    while (await maxWorker.processNext()) {
+      assert.ok(++count < 20, 'Очередь не завершилась')
+    }
+  }
+
+  const user = { user_id: JSON.rawJSON('9007199254740993') }
+  const recipient = { chat_type: 'dialog' }
+  async function sendMax(kind, value, expectedMessages = 1) {
+    const eventId = ++sequence
+    const event =
+      kind === 'start'
+        ? { update_type: 'bot_started', timestamp: eventId, user, payload: value }
+        : kind === 'text'
+          ? {
+              update_type: 'message_created',
+              message: { sender: user, recipient, body: { mid: String(eventId), text: value } },
+            }
+          : {
+              update_type: 'message_callback',
+              callback: { user, callback_id: String(eventId), payload: value },
+              message: { recipient },
+            }
+    const payload = JSON.stringify(event)
+    const responses = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        maxApp.inject({
+          method: 'POST',
+          url: '/webhooks/max',
+          headers: {
+            'x-max-bot-api-secret': max.webhookSecret,
+            'content-type': 'application/json',
+          },
+          payload,
+        }),
+      ),
+    )
+    for (const response of responses) {
+      assert.equal(response.statusCode, 200, response.body)
+    }
+    const previous = maxSent.length
+    await drain()
+    assert.equal(maxSent.length, previous + expectedMessages)
+    if (kind === 'button') {
+      assert.ok(answered.includes(String(eventId)))
+    }
+  }
+
+  function buttonValue(message, label) {
+    const button = message.buttons?.find((item) =>
+      typeof label === 'string' ? item.label === label : label.test(item.label),
+    )
+    assert.ok(button, label.toString())
+    return button.value
+  }
+  const client = {
+    send: sendMax,
+    press: (label) => sendMax('button', buttonValue(maxSent.at(-1), label)),
+  }
+
+  await pool.query(
+    `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+       account AS (
+         INSERT INTO channel_accounts(user_id, channel, external_user_id)
+         SELECT id, 'telegram', '626' FROM person RETURNING id
+       ),
+       dialog AS (
+         INSERT INTO dialogs(account_id, bot_id, destination_id) SELECT id, $2, '626' FROM account
+       )
+       INSERT INTO master_profiles(user_id, name, contact, contact_method, categories,
+         specializations, zones, diagnostic, verified, status, weekly)
+       SELECT id, 'Мастер MAX', '', 'telegram', ARRAY['electric'], ARRAY['install','repair'],
+         ARRAY[$1], true, true, 'active', $3 FROM person`,
+    [zoneCode, telegram.botId, schedule('20:00')],
+  )
+
+  await startWorks(client, 'pilot')
+  await client.press(slotLabel)
+  const submit = buttonValue(maxSent.at(-1), 'Отправить заявку')
+  await sendMax('button', submit)
+  await sendMax('button', submit)
+  const offer = telegramSent.at(-1)
+  assert.match(offer.text, /Монтаж розетки/)
+  assert.doesNotMatch(offer.text, /Тестовая улица/)
+
+  const result = await app.inject({
+    method: 'POST',
+    url: '/webhooks/telegram',
+    headers: { 'x-telegram-bot-api-secret-token': telegram.webhookSecret },
+    payload: {
+      update_id: ++sequence,
+      callback_query: {
+        id: 'accept-max-request',
+        data: buttonValue(offer, 'Принять'),
+        from: { id: 626 },
+        message: { chat: { id: 626, type: 'private' } },
+      },
+    },
+  })
+  assert.equal(result.statusCode, 200)
+  await drain()
+
+  const [request, ...duplicates] = await requestsFor('9007199254740993')
+  assert.equal(duplicates.length, 0)
+  assert.equal(request.channel, 'max')
+  assert.equal(request.source, 'pilot')
+  assert.equal(request.estimate.knownTotal.min, 160000)
+  assert.equal(request.status, 'confirmed')
+  assert.match(maxSent.at(-1).text, /Визит подтверждён/)
+
+  const password = 'max-test-password'
+  await pool.query('UPDATE staff SET password_hash = $2 WHERE id = $1', [
+    staffId,
+    await hashPassword(password),
+  ])
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/v1/admin/login',
+    payload: { username: 'owner', password },
+  })
+  assert.equal(login.statusCode, 200)
+  const { name, value } = login.cookies[0]
+  const startsAt = new Date(request.starts_at.getTime() + 60 * 60_000).toISOString()
+  const revision = await app.inject({
+    method: 'POST',
+    url: '/api/v1/admin/requests/' + request.id + '/actions',
+    headers: { cookie: name + '=' + value },
+    payload: {
+      action: 'revise',
+      version: request.version,
+      reason: 'По просьбе клиента',
+      changes: { startsAt },
+    },
+  })
+  assert.equal(revision.statusCode, 200, revision.body)
+  await drain()
+  const confirmMove = buttonValue(maxSent.at(-1), 'Подтвердить изменения')
+  await sendMax('button', confirmMove, 2)
+  const [moved] = await requestsFor('9007199254740993')
+  assert.equal(moved.id, request.id)
+  assert.equal(moved.starts_at.toISOString(), startsAt)
+  assert.equal(moved.status, 'waiting_assignment')
 })
