@@ -514,6 +514,9 @@ test('15а–15б. Заявка MAX с меткой проходит до под
     [zoneCode, telegram.botId, schedule('20:00')],
   )
 
+  await sendMax('text', '/start')
+  assert.ok(buttonValue(maxSent.at(-1), 'Новая заявка'))
+
   await startWorks(client, 'pilot')
   await client.press(slotLabel)
   const submit = buttonValue(maxSent.at(-1), 'Отправить заявку')

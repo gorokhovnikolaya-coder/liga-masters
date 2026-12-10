@@ -112,7 +112,7 @@ node --env-file-if-exists=.env --test --test-name-pattern='По истечени
 ### Тестовый бот MAX
 
 1. Создайте отдельного бота. Получите его `user_id` авторизованным запросом `GET /me` и задайте `MAX_BOT_ID`, `MAX_BOT_TOKEN` и отдельный `MAX_WEBHOOK_SECRET` в окружении API и фонового обработчика. Для тестового и рабочего ботов используйте разные настройки. [Создание бота](https://dev.max.ru/docs/chatbots/bots-create/create/) · [Получение ID бота](https://dev.max.ru/docs-api/methods/GET/me/)
-2. Добавьте сертификат Минцифры в доверенные сертификаты среды, из которой выполняются запросы. Для Node.js можно задать `NODE_EXTRA_CA_CERTS` с путём к PEM-файлу при запуске обоих процессов. Проверьте ответ `GET /me` через `https://platform-api2.max.ru`. [Обзор MAX Bot API](https://dev.max.ru/docs-api)
+2. Добавьте сертификат Минцифры в доверенные сертификаты среды, из которой выполняются запросы. Для Node.js перед запуском API и фонового обработчика экспортируйте `NODE_EXTRA_CA_CERTS` с путём к PEM-файлу в окружение процессов. Проверьте ответ `GET /me` через `https://platform-api2.max.ru`. [Обзор MAX Bot API](https://dev.max.ru/docs-api)
 3. На отдельном общедоступном HTTPS-адресе с портом 443 проксируйте `POST /webhooks/max` в API. Зарегистрируйте этот URL через `POST /subscriptions`, передайте тот же секрет и подпишитесь на `bot_started`, `message_created` и `message_callback`. Проверьте список подписок и пройдите сценарии 15а–15б с демонстрационными данными. [Требования к вебхуку MAX](https://dev.max.ru/docs-api/methods/POST/subscriptions/)
 
 ## Как поставить задачу агенту

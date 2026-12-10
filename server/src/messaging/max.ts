@@ -67,7 +67,8 @@ function readMaxUpdate(input: unknown, botId: string) {
       }
 
       eventId = `message:${body.mid}`
-      action = { kind: 'text', text: body.text }
+      const start = /^\/start(?:[ \t]+([A-Za-z0-9_-]{1,128}))?$/.exec(body.text.trim())
+      action = start ? { kind: 'start', payload: start[1] } : { kind: 'text', text: body.text }
     } else {
       return
     }
