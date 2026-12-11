@@ -34,6 +34,24 @@ export default [
     },
   },
   {
+    files: ['admin/src/**/*.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/admin-api'],
+              importNames: ['adminRequest'],
+              message: 'Import the section API instead of calling the transport from a component.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': ['error', { name: 'fetch', message: 'Use the section API.' }],
+    },
+  },
+  {
     files: applicationFiles,
     ignores: ['**/constants.ts'],
     rules: {
