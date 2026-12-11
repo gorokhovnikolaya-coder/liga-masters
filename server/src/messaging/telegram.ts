@@ -4,7 +4,7 @@ import type { TelegramConfig } from '../config.ts'
 import { webhookAccessDeniedMessage } from '../constants.ts'
 import { receiveEvent } from './inbox.ts'
 import type { ChannelAction, ChannelAdapter, ChannelEvent, DeliveryResult } from './types.ts'
-import { asObject, matchesSecret } from './webhook.ts'
+import { asObject, logWebhookFailure, matchesSecret } from './webhook.ts'
 
 function numberId(input: unknown) {
   return typeof input === 'number' && Number.isSafeInteger(input) ? String(input) : undefined
@@ -88,15 +88,7 @@ export const registerTelegramWebhook: FastifyPluginAsync<{
           await reply.code(403).send({ error: webhookAccessDeniedMessage })
         }
       },
-      onResponse: async (request, reply) => {
-        if (reply.statusCode >= 400) {
-          request.log.warn({
-            reason: 'webhook_failed',
-            channel: 'telegram',
-            statusCode: reply.statusCode,
-          })
-        }
-      },
+      onResponse: logWebhookFailure('telegram'),
       schema: {
         body: {
           type: 'object',

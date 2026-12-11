@@ -4,7 +4,7 @@ import type { MaxConfig } from '../config.ts'
 import { invalidRequestMessage, webhookAccessDeniedMessage } from '../constants.ts'
 import { receiveEvent } from './inbox.ts'
 import type { ChannelAction, ChannelAdapter, ChannelEvent, DeliveryResult } from './types.ts'
-import { asObject, matchesSecret } from './webhook.ts'
+import { asObject, logWebhookFailure, matchesSecret } from './webhook.ts'
 
 const maxApiUrl = 'https://platform-api2.max.ru'
 const userIdPattern = /^[1-9][0-9]{0,18}$/
@@ -137,6 +137,7 @@ export const registerMaxWebhook: FastifyPluginCallback<{
           await reply.code(403).send({ error: webhookAccessDeniedMessage })
         }
       },
+      onResponse: logWebhookFailure('max'),
       schema: {
         body: {
           type: 'object',

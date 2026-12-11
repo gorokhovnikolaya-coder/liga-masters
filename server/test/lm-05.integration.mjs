@@ -410,7 +410,16 @@ test('Клиент видит назначенного мастера и под�
   assert.equal(queued.rowCount, 1)
 })
 
-test('15а–15б. Заявка MAX с меткой проходит до подтверждения мастером из Telegram', async (t) => {
+test('15а–15б, 15е. Заявка MAX с меткой, реестр и сопровождение во время паузы', async (t) => {
+  const previousPause = process.env.MAX_NEW_REQUESTS_PAUSED
+  t.after(() => {
+    if (previousPause === undefined) {
+      delete process.env.MAX_NEW_REQUESTS_PAUSED
+    } else {
+      process.env.MAX_NEW_REQUESTS_PAUSED = previousPause
+    }
+  })
+  delete process.env.MAX_NEW_REQUESTS_PAUSED
   const max = { botId: '456', token: 'test-token', webhookSecret: 'max-test-secret' }
   const maxApp = createApp({ pool })
   const maxSent = []
@@ -523,8 +532,15 @@ test('15а–15б. Заявка MAX с меткой проходит до под
   await startWorks(client, 'maxlink_pilot')
   await client.press(slotLabel)
   const submit = buttonValue(maxSent.at(-1), 'Отправить заявку')
+  process.env.MAX_NEW_REQUESTS_PAUSED = 'true'
   await sendMax('button', submit)
+  assert.match(maxSent.at(-1).text, /Приём новых заявок/)
+  assert.equal((await requestsFor('9007199254740993')).length, 0)
+  delete process.env.MAX_NEW_REQUESTS_PAUSED
   await sendMax('button', submit)
+  process.env.MAX_NEW_REQUESTS_PAUSED = 'true'
+  await sendMax('button', submit)
+  assert.match(maxSent.at(-1).text, /Заявка №/)
   const offer = telegramSent.at(-1)
   assert.match(offer.text, /Монтаж розетки/)
   assert.doesNotMatch(offer.text, /Тестовая улица/)
@@ -566,11 +582,33 @@ test('15а–15б. Заявка MAX с меткой проходит до под
   })
   assert.equal(login.statusCode, 200)
   const { name, value } = login.cookies[0]
+  const headers = { cookie: name + '=' + value }
+  const detailUrl = '/api/v1/admin/requests/' + request.id
+  const registryUrl = '/api/v1/admin/requests?status=all&channel=max'
+  assert.equal((await app.inject({ url: registryUrl })).statusCode, 401)
+  assert.equal((await app.inject({ url: detailUrl })).statusCode, 401)
+  const registry = await app.inject({ url: registryUrl, headers })
+  assert.equal(registry.statusCode, 200, registry.body)
+  assert.deepEqual(
+    registry.json().entries.map(({ id }) => id),
+    [request.id],
+  )
+  const detail = await app.inject({ url: detailUrl, headers })
+  assert.equal(detail.statusCode, 200, detail.body)
+  assert.equal(detail.json().offers[0].channel, 'telegram')
+  assert.ok(detail.json().offers[0].sentAt)
+  assert.ok(
+    detail
+      .json()
+      .notifications.some(
+        ({ client, channel, reason }) => client && channel === 'max' && reason === null,
+      ),
+  )
   const startsAt = new Date(request.starts_at.getTime() + 60 * 60_000).toISOString()
   const revision = await app.inject({
     method: 'POST',
     url: '/api/v1/admin/requests/' + request.id + '/actions',
-    headers: { cookie: name + '=' + value },
+    headers,
     payload: {
       action: 'revise',
       version: request.version,
@@ -586,4 +624,17 @@ test('15а–15б. Заявка MAX с меткой проходит до под
   assert.equal(moved.id, request.id)
   assert.equal(moved.starts_at.toISOString(), startsAt)
   assert.equal(moved.status, 'waiting_assignment')
+
+  const telegramClient = chat(627, 'telegram')
+  await startWorks(telegramClient, 'pilot')
+  await telegramClient.press(slotLabel)
+  assert.match((await telegramClient.press('Отправить заявку')).text, /Заявка №/)
+  const telegramRegistry = await app.inject({
+    url: '/api/v1/admin/requests?status=all&channel=telegram',
+    headers,
+  })
+  assert.equal(telegramRegistry.statusCode, 200, telegramRegistry.body)
+  const [telegramRequest] = await requestsFor('627')
+  assert.ok(telegramRegistry.json().entries.some(({ id }) => id === telegramRequest.id))
+  assert.ok(!telegramRegistry.json().entries.some(({ id }) => id === request.id))
 })

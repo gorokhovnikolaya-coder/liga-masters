@@ -250,6 +250,12 @@ export const subscriptionTrialOutcomes = {
 }
 export const subscriptionAuditLink = 'Журнал операций'
 
+export const channelLabels: Readonly<Record<string, string>> = {
+  telegram: 'Telegram',
+  max: 'MAX',
+  test: 'Тестовый канал',
+}
+
 export const registryText = {
   title: 'Заявки',
   number: 'Номер',
@@ -386,7 +392,6 @@ export const analyticsText = {
   title: 'Аналитика',
   noData: 'Нет данных',
   unknownSource: 'Не определён',
-  testChannel: 'Тестовый канал',
   apply: 'Применить',
   reset: 'Сбросить',
   refresh: 'Обновить отчёт',

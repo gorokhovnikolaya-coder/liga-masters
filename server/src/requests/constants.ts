@@ -10,6 +10,8 @@ export const requestText = {
 
   newRequest: 'Новая заявка',
   myRequests: 'Мои заявки',
+  newRequestsPaused:
+    'Приём новых заявок в MAX временно приостановлен. Сохранённый черновик можно отправить после возобновления приёма.',
   continueDraft: 'Продолжить черновик',
   deleteDraft: 'Удалить черновик',
   deleted: 'Черновик удалён.',

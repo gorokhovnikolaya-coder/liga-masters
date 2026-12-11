@@ -55,15 +55,21 @@ export async function readQueueMetrics(pool: Pool) {
   const { rows } = await pool.query<{
     oldestDueJobSeconds: number
     recentDeliveryFailures: number
+    recentDeliveryFailuresByChannel: Record<string, number>
   }>(`
     SELECT COALESCE((
       SELECT floor(extract(epoch FROM now() - min(available_at)))::int
       FROM jobs WHERE status = 'pending' AND available_at <= now()
-    ), 0) AS "oldestDueJobSeconds", (
-      SELECT count(*)::int FROM jobs
+    ), 0) AS "oldestDueJobSeconds",
+    COALESCE(sum(failures), 0)::int AS "recentDeliveryFailures",
+    COALESCE(jsonb_object_agg(channel, failures), '{}'::jsonb) AS "recentDeliveryFailuresByChannel"
+    FROM (
+      SELECT COALESCE(payload #>> '{route,channel}', 'unknown') AS channel, count(*)::int AS failures
+      FROM jobs
       WHERE kind = 'deliver_message' AND status = 'failed'
         AND finished_at >= now() - interval '15 minutes'
-    ) AS "recentDeliveryFailures"
+      GROUP BY 1
+    ) AS delivery
   `)
   return rows[0]
 }
@@ -117,7 +123,8 @@ export async function completeJob(client: PoolClient, job: ClaimedJob) {
   await client.query(
     `UPDATE jobs SET status = 'completed', finished_at = now(),
        payload = CASE WHEN delivery_outcome->'result'->>'status' = 'sent' AND payload ? 'requestRecipient'
-         THEN jsonb_build_object('requestId', payload->>'requestId', 'requestRecipient', payload->>'requestRecipient')
+         THEN jsonb_build_object('requestId', payload->>'requestId',
+           'requestRecipient', payload->>'requestRecipient', 'channel', payload #>> '{route,channel}')
          ELSE '{}'::jsonb END,
        lease_token = NULL, lease_until = NULL, last_error = NULL
      WHERE id = $1 AND lease_token = $2`,

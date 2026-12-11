@@ -110,6 +110,23 @@ async function report(query) {
   return response.json()
 }
 
+test('15д. Отчёт по MAX выделяет завершённые заявки из общей когорты', async () => {
+  const date = '2026-09-11'
+  await request(date + 'T09:00Z', {
+    channel: 'max',
+    status: 'completed',
+    result: { price: 60000, paid: true, termsChanged: false },
+  })
+  await request(date + 'T10:00Z')
+  const query = 'from=' + date + '&to=' + date
+  assert.equal((await app.inject({ url: base + '?' + query + '&channel=max' })).statusCode, 401)
+  assert.equal((await report(query)).requests.total, 2)
+  const maxReport = await report(query + '&channel=max')
+  assert.equal(maxReport.requests.total, 1)
+  assert.equal(maxReport.requests.statuses.completed, 1)
+  assert.equal((await report(query + '&channel=telegram')).requests.total, 1)
+})
+
 test('Сценарии 11а и 10: когорта, первое назначение, точность, переадресации и доступ', async () => {
   assert.equal((await app.inject({ url: base })).statusCode, 401)
   const [first, second] = masterIds
