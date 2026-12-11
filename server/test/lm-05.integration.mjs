@@ -246,6 +246,12 @@ test('1в, 12г. Два канала создают по одной заявке
 
 const slotLabel = /^\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}$/
 
+function tomorrowAtMoscowNoon() {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000)
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(tomorrow)
+  return new Date(date + 'T12:00:00+03:00')
+}
+
 async function requestsFor(...users) {
   const { rows } = await pool.query(
     `SELECT r.* FROM service_requests r JOIN channel_accounts c USING(user_id)
@@ -377,9 +383,7 @@ test('Клиент видит назначенного мастера и под�
   const client = chat(19, 'telegram')
   await submitWorks(client)
   const [request] = await requestsFor(19)
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000)
-  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(tomorrow)
-  const proposed = new Date(date + 'T12:00:00+03:00')
+  const proposed = tomorrowAtMoscowNoon()
   await pool.query(
     `
     UPDATE service_requests SET status = 'confirmed', master_id = $2, booked_until = starts_at + interval '135 minutes',
@@ -604,7 +608,7 @@ test('15а–15б, 15е. Заявка MAX с меткой, реестр и со�
         ({ client, channel, reason }) => client && channel === 'max' && reason === null,
       ),
   )
-  const startsAt = new Date(request.starts_at.getTime() + 60 * 60_000).toISOString()
+  const startsAt = tomorrowAtMoscowNoon().toISOString()
   const revision = await app.inject({
     method: 'POST',
     url: '/api/v1/admin/requests/' + request.id + '/actions',
