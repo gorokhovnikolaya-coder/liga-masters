@@ -65,7 +65,7 @@ function telegramEvent(updateId, event) {
   return { update_id: updateId, ...event }
 }
 
-test('9б. Мониторинг отличает просроченную задачу от будущего таймера и считает недавние сбои доставки', async () => {
+test('9б, 15е. Просроченная задача и недавние окончательные сбои видны по каналам доставки', async () => {
   await pool.query(
     `INSERT INTO jobs (kind, status, payload, available_at, finished_at, failures)
      VALUES
@@ -73,18 +73,22 @@ test('9б. Мониторинг отличает просроченную зад
        ('deliver_message', 'pending', '{}', now() + interval '2 minutes', NULL, 1),
        ('search', 'pending', '{}', now() - interval '45 seconds', NULL, 0),
        ('deliver_message', 'failed', '{}', now(), now(), 1),
-       ('deliver_message', 'failed', '{}', now(), now() - interval '20 minutes', 1),
+       ('deliver_message', 'failed', '{"route":{"channel":"max"}}', now(), now(), 1),
+       ('deliver_message', 'failed', '{"route":{"channel":"telegram"}}', now(), now(), 1),
+       ('deliver_message', 'failed', '{"route":{"channel":"max"}}', now(), now() - interval '20 minutes', 1),
        ('search', 'failed', '{}', now(), now(), 4),
        ('deliver_message', 'completed', '{}', now(), now(), 0)`,
   )
 
   const metrics = await readQueueMetrics(pool)
-  assert.equal(metrics.recentDeliveryFailures, 1)
+  assert.equal(metrics.recentDeliveryFailures, 3)
+  assert.deepEqual(metrics.recentDeliveryFailuresByChannel, { max: 1, telegram: 1, unknown: 1 })
   assert.ok(metrics.oldestDueJobSeconds >= 45)
   await pool.query("DELETE FROM jobs WHERE kind = 'search' AND status = 'pending'")
   assert.deepEqual(await readQueueMetrics(pool), {
     oldestDueJobSeconds: 0,
-    recentDeliveryFailures: 1,
+    recentDeliveryFailures: 3,
+    recentDeliveryFailuresByChannel: { max: 1, telegram: 1, unknown: 1 },
   })
 })
 

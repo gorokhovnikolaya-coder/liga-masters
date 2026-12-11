@@ -1,3 +1,9 @@
+import { channelLabels } from './constants'
+
+export function formatChannel(channel: string) {
+  return Object.hasOwn(channelLabels, channel) ? channelLabels[channel] : channel
+}
+
 const moscowDateTime = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',
   timeStyle: 'short',

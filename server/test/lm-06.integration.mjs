@@ -1093,4 +1093,15 @@ test('15г–15д. Первичное подключение в MAX, ручно�
   ])
   assert.deepEqual(rows, [{ outcome: 'completed' }])
   assert.match(messages('manual-client-for-max').at(-1).text, /Выполнена/)
+  const detail = await admin('GET', '/requests/' + id)
+  assert.equal(detail.statusCode, 200, detail.body)
+  assert.equal(detail.json().offers[0].channel, 'max')
+  assert.equal(detail.json().offers[0].visitOutcome, 'completed')
+  assert.ok(
+    detail
+      .json()
+      .notifications.some(
+        ({ client, channel, reason }) => !client && channel === 'max' && reason === null,
+      ),
+  )
 })

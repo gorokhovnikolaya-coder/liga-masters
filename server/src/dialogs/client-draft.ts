@@ -13,7 +13,12 @@ import { requestText as copy } from '../requests/constants.ts'
 import { readClientRequest, submitRequest } from '../requests/index.ts'
 import { formatRequestEstimate, formatVisitTime } from '../requests/messages.ts'
 import { saveDialogState, type ConversationContext } from './index.ts'
-import { clientMenuButtons, myRequestsButton, requestIdPattern } from './client-menu.ts'
+import {
+  clientMenuButtons,
+  myRequestsButton,
+  newRequestsPaused,
+  requestIdPattern,
+} from './client-menu.ts'
 import { requestCard } from './client-requests.ts'
 
 type Button = NonNullable<ChannelMessage['buttons']>[number]
@@ -74,6 +79,9 @@ export async function handleClientDraft(
   if (command === '/draft' && token === 'delete' && stored) {
     await saveDialogState(client, context, { ...state, clientDraft: undefined, draftOpen: false })
     return { text: copy.deleted, buttons: clientMenuButtons({ ...context, state: {} }) }
+  }
+  if (newRequestsPaused(context)) {
+    return { text: copy.newRequestsPaused, buttons: clientMenuButtons(context) }
   }
   const draft: ClientDraft | undefined =
     stored ??

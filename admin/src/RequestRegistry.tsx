@@ -8,8 +8,8 @@ import type {
 } from '../../server/src/requests/registry'
 import { requestStatusLabels } from '../../server/src/requests/constants'
 import { useAdminData } from './admin-data'
-import { registryText as copy, requestEventLabels } from './constants'
-import { formatMoscowTime, formatMoscowTimestamp } from './format'
+import { channelLabels, registryText as copy, requestEventLabels } from './constants'
+import { formatChannel, formatMoscowTime, formatMoscowTimestamp } from './format'
 import type { MasterCard } from './MastersPage'
 import { Loading, RequestFeedback } from './RequestFeedback'
 
@@ -20,10 +20,6 @@ type MasterHistory = Wire<Awaited<ReturnType<typeof readMasterRequestHistory>>>
 
 export function displayTime(value: string | null | undefined) {
   return value ? formatMoscowTime(value) : copy.none
-}
-
-function channelLabel(value: string) {
-  return value === 'telegram' ? 'Telegram' : value
 }
 
 const registryColumns = [
@@ -96,8 +92,9 @@ export function RequestRegistry() {
             />
           </label>
           <datalist id="registry-channels">
-            <option value="telegram" />
-            <option value="test" />
+            {Object.entries(channelLabels).map(([code, label]) => (
+              <option key={code} value={code} label={label} />
+            ))}
           </datalist>
           <label>
             {copy.zone}
@@ -164,7 +161,7 @@ export function RequestRegistry() {
                   </th>
                   <td>{displayTime(entry.createdAt)}</td>
                   <td>
-                    {channelLabel(entry.channel)}
+                    {formatChannel(entry.channel)}
                     <br />
                     <small>
                       {settings.data?.sources.find(({ code }) => code === entry.source)?.name ??
@@ -289,6 +286,7 @@ export function OfferHistory({
                   {displayTime(offer.startsAt)}
                   <br />
                   <small>
+                    {offer.channel && formatChannel(offer.channel) + ' · '}
                     {offer.source === 'manual' ? copy.manual : copy.automatic}
                     {offer.attemptId === currentAttempt && ' · ' + copy.currentAttempt}
                   </small>

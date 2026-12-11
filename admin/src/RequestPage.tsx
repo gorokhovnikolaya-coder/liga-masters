@@ -7,7 +7,7 @@ import { formatRequestEstimate } from '../../server/src/requests/messages'
 import { AdminRequestError, adminRequest } from './admin-api'
 import { useAdminAction, useAdminData } from './admin-data'
 import { registryText as copy, requestActionLabels, requestEventLabels } from './constants'
-import { formatRubles } from './format'
+import { formatChannel, formatRubles } from './format'
 import { Loading, RequestFeedback } from './RequestFeedback'
 import { displayTime, OfferHistory, type RequestDetail } from './RequestRegistry'
 
@@ -351,7 +351,7 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
   const zone = settings?.zones.find(({ code }) => code === request.zone)?.name ?? request.zone
   const values = [
     [copy.createdAt, displayTime(request.createdAt)],
-    [copy.channel, request.channel],
+    [copy.channel, formatChannel(request.channel)],
     [
       copy.source,
       settings?.sources.find(({ code }) => code === request.source)?.name ?? request.source,
@@ -476,9 +476,10 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
         <section className="panel">
           <h2>{copy.notifications}</h2>
           <ul>
-            {notifications.map(({ at, reason, client }, index) => (
+            {notifications.map(({ at, reason, client, channel }, index) => (
               <li key={index}>
                 {displayTime(at)} · {client ? copy.client : copy.master} ·{' '}
+                {channel && formatChannel(channel) + ' · '}
                 {reason ? copy.error + ' — ' + reason : copy.sentAt}
               </li>
             ))}

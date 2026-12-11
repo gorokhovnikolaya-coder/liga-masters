@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import Fastify from 'fastify'
 import { createApp } from '../src/app.ts'
 import { readMaxConfig } from '../src/config.ts'
-import { createMaxAdapter } from '../src/messaging/max.ts'
+import { createMaxAdapter, registerMaxWebhook } from '../src/messaging/max.ts'
 
 const max = { botId: '123', token: 'test-token', webhookSecret: 'max-test-secret' }
 const send = (app, payload, secret = max.webhookSecret) =>
@@ -82,4 +83,47 @@ test('MAX отправляет текст и клавиатуру и разли�
   assert.deepEqual(await deliver(), { status: 'temporary_failure', reason: 'provider_unavailable' })
   status = 403
   assert.deepEqual(await deliver(), { status: 'permanent_failure', reason: 'provider_rejected' })
+})
+
+test('15е. Ошибки вебхука MAX видны по каналу и HTTP-коду без данных запроса', async (t) => {
+  const entries = []
+  const app = Fastify({
+    logger: { stream: { write: (line) => entries.push(JSON.parse(line)) } },
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
+  })
+  t.after(() => app.close())
+  app.setErrorHandler((_error, _request, reply) => reply.code(503).send({}))
+  app.register(registerMaxWebhook, {
+    config: max,
+    pool: {
+      async connect() {
+        throw new Error('Внутренняя ошибка PostgreSQL')
+      },
+    },
+  })
+  const privateText = 'Тестовая улица, 1, +70000000000'
+  const message = {
+    update_type: 'message_created',
+    message: {
+      sender: { user_id: 321 },
+      recipient: { chat_type: 'dialog' },
+      body: { mid: 'm1', text: privateText },
+    },
+  }
+  assert.equal((await send(app, message, 'invalid-secret')).statusCode, 403)
+  assert.equal((await send(app, message)).statusCode, 503)
+  message.message.recipient.chat_type = 'chat'
+  assert.equal((await send(app, message)).statusCode, 200)
+
+  assert.deepEqual(
+    entries.map(({ reason, channel, statusCode, reqId }) => [reason, channel, statusCode, reqId]),
+    [
+      ['webhook_failed', 'max', 403, 'req-1'],
+      ['webhook_failed', 'max', 503, 'req-2'],
+    ],
+  )
+  const logs = JSON.stringify(entries)
+  for (const value of [max.webhookSecret, 'invalid-secret', privateText, 'Внутренняя ошибка']) {
+    assert.ok(!logs.includes(value))
+  }
 })

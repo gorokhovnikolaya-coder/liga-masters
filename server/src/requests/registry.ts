@@ -67,6 +67,7 @@ interface RegistryOffer {
   closeReason: string | null
   closedBy: string | null
   source: string
+  channel: string | null
   status: string
   deliveryError: string | null
   consent: ExternalConsent | null
@@ -84,7 +85,7 @@ const entryFields = `r.id, r.number, r.version, r.status, r.created_at AS "creat
   (EXISTS (SELECT 1 FROM request_offers o WHERE o.request_id = r.id AND o.delivery_error IS NOT NULL)
    OR EXISTS (SELECT 1 FROM jobs j WHERE ${failedDelivery})) AS "deliveryFailed"`
 const offerFields = `o.id, o.request_id AS "requestId", r.number, m.name AS "masterName",
-  o.master_id AS "masterId", o.attempt_id AS "attemptId", o.status, o.source,
+  o.master_id AS "masterId", o.attempt_id AS "attemptId", o.status, o.source, o.route->>'channel' AS channel,
   o.created_at AS "createdAt", o.sent_at AS "sentAt", o.expires_at AS "expiresAt",
   o.starts_at AS "startsAt", o.ends_at AS "endsAt", o.closed_at AS "closedAt",
   o.close_reason AS "closeReason", o.closed_by AS "closedBy", o.delivery_error AS "deliveryError", o.consent,
@@ -147,9 +148,12 @@ export async function readRegistryRequest(client: PoolClient, id: string) {
     at: Date
     reason: string | null
     client: boolean
+    channel: string | null
   }>(
     `SELECT j.finished_at AS at, j.last_error AS reason,
-            COALESCE(j.payload->>'requestRecipient' = 'client', j.payload->'route' = r.route) AS client
+            COALESCE(j.payload->>'requestRecipient' = 'client', j.payload->'route' = r.route) AS client,
+            COALESCE(j.payload->>'channel', j.payload #>> '{route,channel}',
+              CASE WHEN j.payload->>'requestRecipient' = 'client' THEN r.channel END) AS channel
      FROM jobs j JOIN service_requests r ON r.id = $1
      WHERE j.kind = 'deliver_message' AND j.status IN ('completed', 'failed')
        AND j.payload->>'requestId' = r.id::text AND NOT (j.payload ? 'offerId')

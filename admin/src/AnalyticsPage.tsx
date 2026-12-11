@@ -7,8 +7,14 @@ import type { readAnalytics } from '../../server/src/analytics/index'
 import { requestStatusLabels } from '../../server/src/requests/constants'
 import { adminRequest } from './admin-api'
 import { useAdminAction, useAdminData } from './admin-data'
-import { analyticsText as copy, registryText, saveLabel, subscriptionAmount } from './constants'
-import { formatMoscowTime, formatRubles } from './format'
+import {
+  analyticsText as copy,
+  channelLabels,
+  registryText,
+  saveLabel,
+  subscriptionAmount,
+} from './constants'
+import { formatChannel, formatMoscowTime, formatRubles } from './format'
 import { Loading, RequestFeedback } from './RequestFeedback'
 
 type Report = NonNullable<Awaited<ReturnType<typeof readAnalytics>>>
@@ -23,10 +29,6 @@ function fraction(value: number, total: number) {
 
 function money(amount: number | null) {
   return amount === null ? copy.noData : formatRubles(amount)
-}
-
-function channelName(channel: string) {
-  return channel === 'telegram' ? 'Telegram' : channel
 }
 
 function Metrics({ rows }: { rows: Metric[] }) {
@@ -177,7 +179,7 @@ function Acquisition({
               <td>
                 {Object.entries(row.channels).map(([channel, count]) => (
                   <div key={channel}>
-                    {channelName(channel)} · {count}
+                    {formatChannel(channel)} · {count}
                   </div>
                 ))}
               </td>
@@ -197,7 +199,7 @@ function Acquisition({
           >
             {report.acquisitionByChannel.map((row) => (
               <tr key={row.channel}>
-                <th scope="row">{channelName(row.channel)}</th>
+                <th scope="row">{formatChannel(row.channel)}</th>
                 <td>{money(row.costPerRequest)}</td>
                 <td>{row.requests}</td>
               </tr>
@@ -361,8 +363,9 @@ export function AnalyticsPage() {
           </label>
         </div>
         <datalist id="analytics-channels">
-          <option value="telegram" label="Telegram" />
-          <option value="test" label={copy.testChannel} />
+          {Object.entries(channelLabels).map(([code, label]) => (
+            <option key={code} value={code} label={label} />
+          ))}
         </datalist>
         <datalist id="analytics-zones">
           {settings.data?.zones.map(({ code, name }) => (
