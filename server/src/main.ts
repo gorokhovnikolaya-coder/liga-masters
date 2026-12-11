@@ -1,12 +1,13 @@
 import { createApp } from './app.ts'
-import { readApiConfig, readDatabaseUrl, readTelegramConfig } from './config.ts'
+import { readApiConfig, readDatabaseUrl, readMaxConfig, readTelegramConfig } from './config.ts'
 import { createPool } from './db.ts'
 
 async function main() {
   const api = readApiConfig()
   const telegram = readTelegramConfig()
+  const max = readMaxConfig()
   const pool = createPool(readDatabaseUrl())
-  const app = createApp({ pool, telegram, logger: true })
+  const app = createApp({ pool, telegram, max, logger: true })
 
   pool.on('error', () => app.log.error({ reason: 'database_connection_lost' }))
 

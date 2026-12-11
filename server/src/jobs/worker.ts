@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Pool, PoolClient } from 'pg'
 import { inTransaction } from '../db.ts'
 import { processEvent, type ConversationHandler } from '../dialogs/index.ts'
-import { onboardingConversation } from '../dialogs/onboarding.ts'
+import { handleOnboarding } from '../dialogs/onboarding.ts'
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -44,7 +44,8 @@ interface WorkerOptions {
 export function createWorker(options: WorkerOptions) {
   const { pool, adapters, search, expireOffer, prepareDelivery, onDeliverySettled, logError } =
     options
-  const conversation = options.conversation ?? onboardingConversation
+  const conversation: ConversationHandler =
+    options.conversation ?? ((client, context) => handleOnboarding(client, context, adapters))
   const handledJobKinds: ClaimedJob['kind'][] = ['process_event', 'deliver_message']
 
   if (search) {

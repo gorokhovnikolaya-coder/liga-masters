@@ -32,3 +32,18 @@ export const subscriptionLabel = 'Пробная заявка и подписк�
 export const subscriptionRenewalHelp =
   'Для оплаты или продления обратитесь к администратору сервиса. Базовый тариф — 1 000 ₽ в месяц.'
 export const subscriptionPaidUntil = 'Оплачено до'
+
+export const maxLinkButton = { label: 'Подключить MAX', value: '/max-link' }
+export const offerChannelButton = { label: 'Канал предложений', value: '/offer-channel' }
+export const maxLinkInstructions =
+  'Откройте ссылку в своём MAX в течение 15 минут. Команду подтверждения из MAX отправьте сюда.'
+export const maxLinkConfirmation =
+  'Для привязки отправьте эту команду в тот диалог Telegram, где получили ссылку.'
+export const maxLinkAccepted =
+  'MAX подключён к карточке мастера. Новые предложения пока приходят в Telegram. В MAX нажмите «Клиент», затем «Мастер».'
+export const maxLinkUnavailable =
+  'Подключение MAX недоступно. Запросите новую ссылку в меню мастера Telegram.'
+export const offerChannelPrompt = 'Канал новых предложений —'
+export const offerChannelUnavailable =
+  'Канал новых предложений недоступен. Выберите доступный канал.'
+export const offerChannelLabels = { telegram: 'Telegram', max: 'MAX' }

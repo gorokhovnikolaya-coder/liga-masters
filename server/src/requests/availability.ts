@@ -102,8 +102,7 @@ export async function readAvailableStarts(
      WHERE status = 'active' AND ($4::uuid IS NULL OR id = $4) AND $1 = ANY(zones) AND specializations @> $2::text[]
        AND ($3::text IS NULL OR (diagnostic AND $3 = ANY(categories)))
        AND EXISTS (
-         SELECT 1 FROM dialogs JOIN channel_accounts ON channel_accounts.id = dialogs.account_id
-         WHERE channel_accounts.user_id = master_profiles.user_id AND dialogs.destination_id <> ''
+         SELECT 1 FROM master_channel_routes WHERE master_id = master_profiles.id AND preferred
        )`,
     [zone, specializations, category, masterId ?? null],
   )

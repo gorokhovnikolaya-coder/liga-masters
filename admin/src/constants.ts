@@ -106,6 +106,7 @@ export const auditTimeLabel = 'Время по Москве'
 export const auditActionLabel = 'Действие'
 export const auditChangesLabel = 'Изменения'
 export const auditTargetLabel = 'Идентификатор записи'
+export const auditChannelLabels = { telegram: 'Telegram', max: 'MAX' }
 export const auditActionLabels: Record<string, string> = {
   'analytics.expense_created': 'Внесён расход привлечения',
   'analytics.expense_updated': 'Исправлен расход привлечения',
@@ -118,6 +119,9 @@ export const auditActionLabels: Record<string, string> = {
   'master.created': 'Создан профиль мастера',
   'master.updated': 'Обновлён профиль мастера',
   'master.availability': 'Изменено расписание мастера',
+  'master.max_link_issued': 'Выдана ссылка для подключения MAX',
+  'master.max_linked': 'Подключён MAX',
+  'master.offer_channel': 'Изменён канал предложений',
   'invitation.issued': 'Выдано приглашение',
   'invitation.revoked': 'Приглашение отозвано',
   'invitation.redeemed': 'Мастер привязал приглашение',
@@ -126,6 +130,7 @@ export const auditActionLabels: Record<string, string> = {
   'settings.updated': 'Обновлены настройки',
 }
 export const auditFieldLabels: Record<string, string> = {
+  channel: 'Канал предложений',
   day: 'Дата расхода',
   source: 'Источник',
   paymentId: 'Номер записи об оплате',

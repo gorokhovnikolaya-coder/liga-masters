@@ -28,3 +28,5 @@ export const priceDraftInvalid =
 export const subscriptionPeriodConflict =
   'Проверьте границы периода, сумму возврата и актуальность записи об оплате.'
 export const subscriptionRenewalStart = 'Начало продления по московскому времени — '
+export const maxBotConfigInvalidMessage = 'Укажите ID и токен бота MAX.'
+export const maxWebhookSecretInvalidMessage = 'Укажите допустимый секрет вебхука MAX.'

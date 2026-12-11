@@ -64,8 +64,8 @@ async function checkAvailability(
   const { rows } = await client.query<{ cause: string | null }>(
     `SELECT CASE
        WHEN m.status <> 'active' OR NOT EXISTS (
-         SELECT 1 FROM channel_accounts a JOIN dialogs d ON d.account_id = a.id
-         WHERE a.user_id = m.user_id AND a.channel = $2 AND d.bot_id = $3 AND d.destination_id = $4
+         SELECT 1 FROM master_channel_routes
+         WHERE master_id = m.id AND channel = $2 AND bot_id = $3 AND destination_id = $4
        ) THEN 'master_unavailable'
        WHEN NOT ($5 = ANY(m.zones)) THEN 'zone_unavailable'
        WHEN NOT (m.specializations @> $6::text[]) THEN 'specialization_unavailable'
@@ -157,7 +157,12 @@ export async function answerOffer(
   replyRoute: ChannelRoute,
 ): Promise<ChannelMessage | undefined> {
   const current = await lockOfferRequest(client, offerId, userId)
-  if (!current || current.offer.userId !== userId) {
+  if (
+    !current ||
+    current.offer.route.channel !== replyRoute.channel ||
+    current.offer.route.botId !== replyRoute.botId ||
+    current.offer.route.destinationId !== replyRoute.destinationId
+  ) {
     return { text: copy.offerUnavailable }
   }
   const { request, offer } = current
@@ -299,11 +304,9 @@ async function queueOffer(
 
 async function readCandidateRoute(client: PoolClient, masterId: string) {
   const { rows } = await client.query<ChannelRoute>(
-    `SELECT a.channel, d.bot_id AS "botId", d.destination_id AS "destinationId"
-     FROM master_profiles m JOIN channel_accounts a ON a.user_id = m.user_id
-     JOIN dialogs d ON d.account_id = a.id
-     WHERE m.id = $1 AND d.destination_id <> ''
-     ORDER BY d.updated_at DESC, a.channel, d.bot_id LIMIT 1`,
+    `SELECT channel, bot_id AS "botId", destination_id AS "destinationId"
+     FROM master_channel_routes WHERE master_id = $1 AND preferred
+     ORDER BY updated_at DESC, channel, bot_id LIMIT 1`,
     [masterId],
   )
   return rows.at(0)
@@ -418,18 +421,17 @@ export function createDispatchHandlers(adapters: ChannelAdapter[]) {
     if (request.startsAt.getTime() > Date.now()) {
       const { rows } = await client.query<{ masterId: string; route: ChannelRoute }>(
         `SELECT m.id AS "masterId", jsonb_build_object(
-           'channel', a.channel, 'botId', d.bot_id, 'destinationId', d.destination_id
+           'channel', d.channel, 'botId', d.bot_id, 'destinationId', d.destination_id
          ) AS route
-         FROM master_profiles m JOIN channel_accounts a ON a.user_id = m.user_id
-         JOIN dialogs d ON d.account_id = a.id
+         FROM master_profiles m JOIN master_channel_routes d ON d.master_id = m.id AND d.preferred
          LEFT JOIN LATERAL (
            SELECT count(*) FILTER (WHERE sent_at > statement_timestamp() - interval '168 hours') AS recent,
                   max(sent_at) AS latest FROM request_offers WHERE master_id = m.id AND sent_at IS NOT NULL
          ) history ON true
-         WHERE m.status = 'active' AND d.destination_id <> '' AND NOT EXISTS (
+         WHERE m.status = 'active' AND NOT EXISTS (
            SELECT 1 FROM request_offers WHERE request_id = $1 AND attempt_id = $2 AND master_id = m.id
          )
-         ORDER BY history.recent, history.latest NULLS FIRST, m.id, d.updated_at DESC, a.channel, d.bot_id`,
+         ORDER BY history.recent, history.latest NULLS FIRST, m.id, d.updated_at DESC, d.channel, d.bot_id`,
         [request.id, attemptId],
       )
       const checked = new Set<string>()
@@ -445,6 +447,18 @@ export function createDispatchHandlers(adapters: ChannelAdapter[]) {
         if (!slots.length) {
           continue
         }
+        // Смена канала и запись предложения используют одну строку карточки.
+        const selection = await client.query(
+          `SELECT 1 FROM master_profiles
+           WHERE id = $1 AND status = 'active' AND (offer_channel IS NULL OR offer_channel = $2)
+           FOR SHARE`,
+          [masterId, route.channel],
+        )
+        if (!selection.rowCount) {
+          await startSearch(client, request.id, attemptId)
+          return
+        }
+
         await queueOffer(client, request, attemptId, masterId, route, settings, 'automatic')
         return
       }

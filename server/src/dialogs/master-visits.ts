@@ -34,10 +34,11 @@ function parsePrice(value: string) {
 export async function handleMasterVisits(
   client: PoolClient,
   context: ConversationContext,
+  userId: string,
   command: string,
   args: string[],
 ): Promise<{ message?: ChannelMessage } | undefined> {
-  const { userId, event, state } = context
+  const { event, state } = context
   const form = state.visitForm as Form | undefined
   const [operation, id, value] = args
   const text = event.action.kind === 'text' ? event.action.text.trim() : undefined
