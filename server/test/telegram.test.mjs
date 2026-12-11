@@ -1,10 +1,61 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createTelegramAdapter, readTelegramUpdate } from '../src/messaging/telegram.ts'
+import Fastify from 'fastify'
+import {
+  createTelegramAdapter,
+  readTelegramUpdate,
+  registerTelegramWebhook,
+} from '../src/messaging/telegram.ts'
 
 const config = { botId: '321', token: '321:test', webhookSecret: 'test-secret' }
 const privateChat = { type: 'private', id: 901 }
 const from = { id: 901 }
+
+test('9а. Журнал ошибок webhook содержит код HTTP без секретов и данных клиента', async (t) => {
+  const entries = []
+  const app = Fastify({
+    logger: { stream: { write: (line) => entries.push(JSON.parse(line)) } },
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
+  })
+  t.after(() => app.close())
+  app.setErrorHandler((_error, _request, reply) => reply.code(503).send({}))
+  app.register(registerTelegramWebhook, {
+    config,
+    pool: {
+      connect: async () => {
+        throw new Error('Внутренняя ошибка PostgreSQL')
+      },
+    },
+  })
+
+  const send = (secret, chat) =>
+    app.inject({
+      method: 'POST',
+      url: '/webhooks/telegram',
+      headers: { 'x-telegram-bot-api-secret-token': secret },
+      payload: {
+        update_id: 1,
+        message: { chat, from, text: 'Тестовая улица, 1, +70000000000' },
+      },
+    })
+
+  assert.equal((await send('invalid-secret', privateChat)).statusCode, 403)
+  assert.equal((await send(config.webhookSecret, privateChat)).statusCode, 503)
+  assert.equal((await send(config.webhookSecret, { type: 'group', id: 123 })).statusCode, 200)
+
+  assert.deepEqual(
+    entries.map(({ reason, channel, statusCode, reqId }) => [reason, channel, statusCode, reqId]),
+    [
+      ['webhook_failed', 'telegram', 403, 'req-1'],
+      ['webhook_failed', 'telegram', 503, 'req-2'],
+    ],
+  )
+
+  const logs = JSON.stringify(entries)
+  for (const secret of [config.webhookSecret, 'invalid-secret', 'Тестовая улица', '+70000000000']) {
+    assert.ok(!logs.includes(secret))
+  }
+})
 
 test('Telegram преобразует старт с приглашением, текст и кнопку в общие события', () => {
   const cases = [
