@@ -5,7 +5,7 @@ import { createApp } from '../src/app.ts'
 import { readDatabaseUrl } from '../src/config.ts'
 import { createPool, inTransaction } from '../src/db.ts'
 import { saveDialogState } from '../src/dialogs/index.ts'
-import { enqueueJob } from '../src/jobs/store.ts'
+import { enqueueJob, readQueueMetrics } from '../src/jobs/store.ts'
 import { createWorker } from '../src/jobs/worker.ts'
 import { createTestAdapter } from '../src/messaging/test-adapter.ts'
 import { createTelegramAdapter } from '../src/messaging/telegram.ts'
@@ -64,6 +64,29 @@ async function processJobs(worker) {
 function telegramEvent(updateId, event) {
   return { update_id: updateId, ...event }
 }
+
+test('9б. Мониторинг отличает просроченную задачу от будущего таймера и считает недавние сбои доставки', async () => {
+  await pool.query(
+    `INSERT INTO jobs (kind, status, payload, available_at, finished_at, failures)
+     VALUES
+       ('expire_offer', 'pending', '{}', now() + interval '1 minute', NULL, 0),
+       ('deliver_message', 'pending', '{}', now() + interval '2 minutes', NULL, 1),
+       ('search', 'pending', '{}', now() - interval '45 seconds', NULL, 0),
+       ('deliver_message', 'failed', '{}', now(), now(), 1),
+       ('deliver_message', 'failed', '{}', now(), now() - interval '20 minutes', 1),
+       ('search', 'failed', '{}', now(), now(), 4),
+       ('deliver_message', 'completed', '{}', now(), now(), 0)`,
+  )
+
+  const metrics = await readQueueMetrics(pool)
+  assert.equal(metrics.recentDeliveryFailures, 1)
+  assert.ok(metrics.oldestDueJobSeconds >= 45)
+  await pool.query("DELETE FROM jobs WHERE kind = 'search' AND status = 'pending'")
+  assert.deepEqual(await readQueueMetrics(pool), {
+    oldestDueJobSeconds: 0,
+    recentDeliveryFailures: 1,
+  })
+})
 
 test('Вебхук надёжно принимает событие, два канала выполняют тот же диалог', async (t) => {
   const app = createApp({ pool, telegram })
