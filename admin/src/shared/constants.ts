@@ -45,3 +45,5 @@ export const requestFilterLabels = {
   zone: 'Зона',
   master: 'Мастер',
 }
+export const closeLabel = 'Закрыть'
+export const filterLabel = 'Фильтры'

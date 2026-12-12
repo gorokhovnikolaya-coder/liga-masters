@@ -98,6 +98,9 @@ function PaymentForm({ masterId, reload, kind, payment, renewalStart }: PaymentF
     const amount = Math.round(Number(values.get('amount')) * 100)
     const date = (field: string) => new Date((values.get(field) as string) + '+03:00').toISOString()
     const reason = values.get('reason') as string
+    if ((kind === 'refund' || kind === 'void') && !window.confirm(label + '?')) {
+      return
+    }
     void operation.run(async () => {
       try {
         if (kind === 'refund') {
@@ -141,7 +144,7 @@ function PaymentForm({ masterId, reload, kind, payment, renewalStart }: PaymentF
     <details>
       <summary>{label}</summary>
       <form className="form-stack" onSubmit={save}>
-        <fieldset className="form-grid form-fields" disabled={operation.pending}>
+        <fieldset className="form-grid" disabled={operation.pending}>
           {(kind === 'record' || kind === 'correct') && (
             <>
               <AmountInput amount={payment?.amount ?? monthlySubscriptionAmount} />
@@ -172,9 +175,13 @@ function PaymentForm({ masterId, reload, kind, payment, renewalStart }: PaymentF
             </label>
           )}
         </fieldset>
-        <RequestFeedback error={operation.error} saved={operation.saved} reload={reload} />
+        <RequestFeedback error={operation.error} reload={reload} />
         <div>
-          <button type="submit" disabled={operation.pending}>
+          <button
+            className={kind === 'void' || kind === 'refund' ? 'destructive' : 'primary'}
+            type="submit"
+            disabled={operation.pending}
+          >
             {operation.pending ? savingLabel : label}
           </button>
         </div>

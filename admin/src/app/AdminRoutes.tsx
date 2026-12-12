@@ -36,7 +36,7 @@ export function AdminRoutes({ account }: { account: StaffAccount }) {
         path="*"
         element={
           <>
-            <h1>{pageNotFoundTitle}</h1>
+            <h1>404 · {pageNotFoundTitle}</h1>
             <Link to="/">{backToAdminLabel}</Link>
           </>
         }

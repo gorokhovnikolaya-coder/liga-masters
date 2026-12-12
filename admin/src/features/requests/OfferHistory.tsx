@@ -15,7 +15,7 @@ export function OfferHistory({
 }) {
   return (
     <section className="panel table-scroll">
-      <h2>{copy.offers}</h2>
+      {master && <h2>{copy.offers}</h2>}
       {!offers.length ? (
         <p>{copy.noOffers}</p>
       ) : (

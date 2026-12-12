@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { savedLabel } from '../constants'
 import { messageForError } from './admin-api'
 
 interface RequestState {
   pending: boolean
   error?: string
-  saved?: boolean
 }
 
 export function useAdminData<T>(load: (signal: AbortSignal, key: string) => Promise<T>, key = '') {
@@ -41,13 +42,16 @@ export function useAdminData<T>(load: (signal: AbortSignal, key: string) => Prom
   }
 }
 
-export function useAdminAction() {
+export function useAdminAction(notify = true) {
   const [state, setState] = useState<RequestState>({ pending: false })
   async function run(action: () => Promise<void>) {
     setState({ pending: true })
     try {
       await action()
-      setState({ pending: false, saved: true })
+      setState({ pending: false })
+      if (notify) {
+        toast.success(savedLabel)
+      }
     } catch (error) {
       setState({ pending: false, error: messageForError(error) })
     }

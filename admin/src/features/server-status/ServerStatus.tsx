@@ -2,7 +2,7 @@ import { useAdminData } from '../../shared/api/admin-data'
 import { readServerStatus } from './api'
 
 import {
-  adminTitle,
+  databaseTitle,
   retryServerStatusLabel,
   serverStatusCaptions,
   serverStatusTitle,
@@ -14,10 +14,10 @@ export function ServerStatus() {
 
   return (
     <>
-      <h1>{adminTitle}</h1>
+      <h1>{serverStatusTitle}</h1>
       <section className="status-panel" aria-labelledby="server-status-heading">
         <div>
-          <h2 id="server-status-heading">{serverStatusTitle}</h2>
+          <h2 id="server-status-heading">{databaseTitle}</h2>
           <p className="status-message" role="status" data-status={status}>
             <span className="status-dot" aria-hidden="true" />
             {serverStatusCaptions[status]}

@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import type { PilotSettings } from '../../../../server/src/admin/settings'
 import type { Intervention } from '../../../../server/src/requests/interventions'
 import { AdminRequestError } from '../../shared/api/admin-api'
 import type { useAdminAction } from '../../shared/api/admin-data'
+import { formatMoscowTimestamp } from '../../shared/format'
 import { applyRequestAction, type RequestDetail } from './api'
-import { registryText as copy, requestActionLabels } from './constants'
+import { registryText as copy, requestEventLabels, requestActionLabels } from './constants'
 
 function getText(values: FormData, name: string) {
   const value = values.get(name)
@@ -107,9 +109,17 @@ export function RequestActions({
   const resultForm = action === 'complete' || action === 'correct_result'
   const selectedMaster = action === 'offer' || action === 'accept'
 
+  const dangerous =
+    action && ['cancel', 'remove', 'no_work', 'revoke', 'withdraw', 'restart'].includes(action)
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!action) {
+      return
+    }
+    if (
+      dangerous &&
+      !window.confirm(copy.confirm + ' · №' + request.number + ' · ' + requestActionLabels[action])
+    ) {
       return
     }
     const values = new FormData(event.currentTarget)
@@ -171,171 +181,199 @@ export function RequestActions({
     })
   }
 
-  if (!actions.length) {
-    return null
-  }
   return (
-    <form className="panel form-stack" onSubmit={submit}>
-      <h2>{copy.actions}</h2>
-      <label>
-        {copy.action}
-        <select
-          value={action ?? ''}
-          required
-          onChange={(event) => {
-            setPicked(actions.find((option) => option === event.target.value) ?? '')
-            setExternal(false)
-          }}
-        >
-          <option value="">{copy.choose}</option>
-          {actions.map((option) => (
-            <option key={option} value={option}>
-              {requestActionLabels[option]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {action && (
-        <fieldset className="form-fields form-stack" disabled={operation.pending} key={action}>
-          {selectedMaster && (
-            <label>
-              {copy.master}
-              <select name="masterId" required defaultValue="">
-                <option value="">{copy.none}</option>
-                {detail.candidates
-                  .filter(
-                    ({ status }) =>
-                      status === 'eligible' || (action === 'accept' && status === 'tried'),
-                  )
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+    <section className="panel form-stack">
+      <h2>{copy.search}</h2>
+      <div>
+        <small>{copy.master}</small>
+        {request.masterId ? (
+          <Link to={'/masters/' + request.masterId}>{request.masterName}</Link>
+        ) : (
+          copy.unassigned
+        )}
+      </div>
+      {open && (
+        <div>
+          <small>
+            {copy.offer} · {requestEventLabels[open.status]}
+          </small>
+          <Link to={'/masters/' + open.masterId}>{open.masterName}</Link>
+          {open.expiresAt && (
+            <p>
+              {copy.expiresAt} · {formatMoscowTimestamp(open.expiresAt)}
+            </p>
           )}
-          {action === 'revise' && (
-            <>
-              <div className="form-grid">
+        </div>
+      )}
+      {actions.length > 0 && (
+        <form className="form-stack intervention" onSubmit={submit}>
+          <label>
+            {copy.actions}
+            <select
+              disabled={operation.pending}
+              value={action ?? ''}
+              required
+              onChange={(event) => {
+                setPicked(actions.find((option) => option === event.target.value) ?? '')
+                setExternal(false)
+              }}
+            >
+              <option value="">{copy.choose}</option>
+              {actions.map((option) => (
+                <option key={option} value={option}>
+                  {requestActionLabels[option]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {action && (
+            <fieldset className="form-stack" disabled={operation.pending} key={action}>
+              {selectedMaster && (
                 <label>
-                  {copy.proposeTime}
-                  <input name="startsAt" type="datetime-local" />
-                </label>
-                <label>
-                  {copy.zone}
-                  <select name="zone" defaultValue={request.zone}>
-                    {settings?.zones.map(({ code, name }) => (
-                      <option key={code} value={code}>
-                        {name}
-                      </option>
-                    ))}
-                    {!settings?.zones.some(({ code }) => code === request.zone) && (
-                      <option value={request.zone}>{request.zone}</option>
-                    )}
+                  {copy.master}
+                  <select name="masterId" required defaultValue="">
+                    <option value="">{copy.none}</option>
+                    {detail.candidates
+                      .filter(
+                        ({ status }) =>
+                          status === 'eligible' || (action === 'accept' && status === 'tried'),
+                      )
+                      .map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
                   </select>
                 </label>
-                <label>
-                  {copy.address}
-                  <input name="address" defaultValue={request.address} maxLength={300} required />
-                </label>
-                <label>
-                  {copy.phone}
-                  <input name="phone" defaultValue={request.phone ?? ''} maxLength={50} />
-                </label>
-                <label>
-                  {copy.accessNotes}
-                  <input
-                    name="accessNotes"
-                    defaultValue={request.accessNotes ?? ''}
-                    maxLength={300}
-                  />
-                </label>
-                <label>
-                  {copy.description}
-                  <textarea
-                    name="description"
-                    defaultValue={request.description ?? ''}
-                    maxLength={1000}
-                  />
-                </label>
-                <label>
-                  {copy.estimateMin}
-                  <input name="priceMin" type="number" step="0.01" min={0} max={10000000} />
-                </label>
-                <label>
-                  {copy.estimateMax}
-                  <input name="priceMax" type="number" step="0.01" min={0} max={10000000} />
-                </label>
-              </div>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={external}
-                  onChange={(event) => setExternal(event.target.checked)}
-                />
-                {copy.externalClient}
-              </label>
-            </>
-          )}
-          {collectsConsent && (
-            <div className="form-grid">
-              <ConsentFields />
-            </div>
-          )}
-          {resultForm && (
-            <div className="form-grid">
-              <label>
-                {copy.price}
-                <input
-                  name="price"
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  max={10000000}
-                  defaultValue={
-                    action === 'correct_result' && typeof previous?.price === 'number'
-                      ? previous.price / 100
-                      : ''
-                  }
-                />
-              </label>
-              <label>
-                {copy.paid}
-                <select
-                  name="paid"
-                  defaultValue={
-                    action === 'correct_result' && typeof previous?.paid === 'boolean'
-                      ? previous.paid
-                        ? 'yes'
-                        : 'no'
-                      : ''
-                  }
-                >
-                  <option value="">{copy.unknown}</option>
-                  <option value="yes">{copy.yes}</option>
-                  <option value="no">{copy.no}</option>
-                </select>
-              </label>
-              {action === 'complete' && (
-                <label className="checkbox">
-                  <input name="termsChanged" type="checkbox" />
-                  {copy.termsChanged}
-                </label>
               )}
-            </div>
+              {action === 'revise' && (
+                <>
+                  <div className="form-grid">
+                    <label>
+                      {copy.proposeTime}
+                      <input name="startsAt" type="datetime-local" />
+                    </label>
+                    <label>
+                      {copy.zone}
+                      <select name="zone" defaultValue={request.zone}>
+                        {settings?.zones.map(({ code, name }) => (
+                          <option key={code} value={code}>
+                            {name}
+                          </option>
+                        ))}
+                        {!settings?.zones.some(({ code }) => code === request.zone) && (
+                          <option value={request.zone}>{request.zone}</option>
+                        )}
+                      </select>
+                    </label>
+                    <label>
+                      {copy.address}
+                      <input
+                        name="address"
+                        defaultValue={request.address}
+                        maxLength={300}
+                        required
+                      />
+                    </label>
+                    <label>
+                      {copy.phone}
+                      <input name="phone" defaultValue={request.phone ?? ''} maxLength={50} />
+                    </label>
+                    <label>
+                      {copy.accessNotes}
+                      <input
+                        name="accessNotes"
+                        defaultValue={request.accessNotes ?? ''}
+                        maxLength={300}
+                      />
+                    </label>
+                    <label>
+                      {copy.description}
+                      <textarea
+                        name="description"
+                        defaultValue={request.description ?? ''}
+                        maxLength={1000}
+                      />
+                    </label>
+                    <label>
+                      {copy.estimateMin}
+                      <input name="priceMin" type="number" step="0.01" min={0} max={10000000} />
+                    </label>
+                    <label>
+                      {copy.estimateMax}
+                      <input name="priceMax" type="number" step="0.01" min={0} max={10000000} />
+                    </label>
+                  </div>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={external}
+                      onChange={(event) => setExternal(event.target.checked)}
+                    />
+                    {copy.externalClient}
+                  </label>
+                </>
+              )}
+              {collectsConsent && (
+                <div className="form-grid">
+                  <ConsentFields />
+                </div>
+              )}
+              {resultForm && (
+                <div className="form-grid">
+                  <label>
+                    {copy.price}
+                    <input
+                      name="price"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      max={10000000}
+                      defaultValue={
+                        action === 'correct_result' && typeof previous?.price === 'number'
+                          ? previous.price / 100
+                          : ''
+                      }
+                    />
+                  </label>
+                  <label>
+                    {copy.paid}
+                    <select
+                      name="paid"
+                      defaultValue={
+                        action === 'correct_result' && typeof previous?.paid === 'boolean'
+                          ? previous.paid
+                            ? 'yes'
+                            : 'no'
+                          : ''
+                      }
+                    >
+                      <option value="">{copy.unknown}</option>
+                      <option value="yes">{copy.yes}</option>
+                      <option value="no">{copy.no}</option>
+                    </select>
+                  </label>
+                  {action === 'complete' && (
+                    <label className="checkbox">
+                      <input name="termsChanged" type="checkbox" />
+                      {copy.termsChanged}
+                    </label>
+                  )}
+                </div>
+              )}
+              <label>
+                {copy.reason}
+                <textarea name="reason" maxLength={1000} required />
+              </label>
+              <div className="form-actions">
+                <button type="submit" className={dangerous ? 'destructive' : 'primary'}>
+                  {requestActionLabels[action]}
+                </button>
+              </div>
+            </fieldset>
           )}
-          <label>
-            {copy.reason}
-            <textarea name="reason" maxLength={1000} required />
-          </label>
-          <div className="form-actions">
-            <button type="submit" className="primary">
-              {copy.apply}
-            </button>
-          </div>
-        </fieldset>
+        </form>
       )}
-    </form>
+    </section>
   )
 }

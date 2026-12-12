@@ -1,4 +1,4 @@
-export const adminTitle = 'Администрирование'
+export const databaseTitle = 'Подключение к базе данных'
 export const serverStatusTitle = 'Состояние сервера'
 export const retryServerStatusLabel = 'Проверить снова'
 
@@ -8,4 +8,4 @@ export const serverStatusCaptions = {
   unavailable: 'Не удалось проверить подключение к базе данных',
 }
 
-export const serverTitle = 'Сервер'
+export const serverTitle = serverStatusTitle

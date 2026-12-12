@@ -62,3 +62,12 @@ export const priceTripLabels = {
 export const priceMaterialsLabels = { included: 'Включены', separate: 'Оплачиваются отдельно' }
 
 export const priceUpdatedAt = 'Обновлено по Москве'
+export const priceTable = {
+  range: 'Цена, ₽',
+  minutes: 'мин',
+  duration: 'Время, мин',
+  confirm: 'Опубликовать новую версию прайса?',
+  changes: 'Изменено позиций',
+  diagnostic: 'Изменены условия диагностики',
+  unchanged: 'Условия диагностики без изменений',
+}

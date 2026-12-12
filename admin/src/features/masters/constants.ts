@@ -58,3 +58,13 @@ export const subscriptionTrialOutcomes = {
 }
 
 export const subscriptionAuditLink = 'Журнал операций'
+export const masterTabs = {
+  overview: 'Обзор',
+  schedule: 'Расписание',
+  requests: 'Заявки',
+  payments: 'Подписка и платежи',
+  offers: 'История предложений',
+}
+export const inactiveHint =
+  'Мастер не получает новые заявки. Для назначения нужен активный профиль.'
+export const verificationPending = 'Нет проверки'

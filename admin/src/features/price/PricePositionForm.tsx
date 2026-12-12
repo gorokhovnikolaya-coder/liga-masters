@@ -117,10 +117,15 @@ export function PricePositionForm({
 
   return (
     <form className="panel form-stack" onSubmit={submit}>
-      <fieldset className="form-grid form-fields" disabled={pending}>
+      <fieldset className="form-grid" disabled={pending}>
         <label>
           {priceFieldLabels.name}
-          <input name="name" defaultValue={position?.name} maxLength={priceTextLimits.name} />
+          <input
+            autoFocus
+            name="name"
+            defaultValue={position?.name}
+            maxLength={priceTextLimits.name}
+          />
         </label>
         <CatalogSelect
           name="category"

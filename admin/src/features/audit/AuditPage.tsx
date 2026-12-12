@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useAdminData } from '../../shared/api/admin-data'
 import { noLabel, yesLabel } from '../../shared/constants'
 import { formatMoscowTime, formatMoscowTimestamp, formatRubles } from '../../shared/format'
@@ -21,7 +21,28 @@ import {
   olderAuditLabel,
 } from './constants'
 
-function renderValue(key: string, value: unknown) {
+function renderValue(key: string, value: unknown): ReactNode {
+  if (value === null || value === '') {
+    return '—'
+  }
+  if (Array.isArray(value)) {
+    return value.length
+      ? value.map((item, index) => <div key={index}>{renderValue(key, item)}</div>)
+      : '—'
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value)
+    return entries.length
+      ? entries.map(([field, entry]) => (
+          <div key={field}>
+            {auditFieldLabels[field] ?? field} · {renderValue(field, entry)}
+          </div>
+        ))
+      : '—'
+  }
+  if (key === 'price' && typeof value === 'number') {
+    return formatRubles(value)
+  }
   if (key === 'channel' && typeof value === 'string' && Object.hasOwn(auditChannelLabels, value)) {
     return auditChannelLabels[value as keyof typeof auditChannelLabels]
   }
@@ -53,7 +74,7 @@ function renderValue(key: string, value: unknown) {
         ? yesLabel
         : noLabel
   }
-  return typeof value === 'string' || typeof value === 'number' ? value : JSON.stringify(value)
+  return typeof value === 'string' || typeof value === 'number' ? value : '—'
 }
 
 export function AuditPage() {
@@ -90,7 +111,7 @@ function AuditEntries({
       {!journal.data && !journal.error && <Loading />}
       {entries?.length === 0 && <p className="panel">{noAuditEntries}</p>}
       {entries && entries.length > 0 && (
-        <div className="panel table-scroll">
+        <div className="panel table-scroll journal">
           <table>
             <thead>
               <tr>
