@@ -1,0 +1,5 @@
+export const loginLabel = 'Логин'
+export const passwordLabel = 'Пароль'
+export const signInTitle = 'Вход в админку'
+export const signInLabel = 'Войти'
+export const signOutLabel = 'Выйти'
