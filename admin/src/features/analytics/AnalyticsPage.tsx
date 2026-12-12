@@ -8,6 +8,7 @@ import { readSettings } from '../../shared/api/reference-data'
 import {
   amountRublesLabel,
   channelLabels,
+  filterLabel,
   requestFilterLabels as registryText,
   saveLabel,
 } from '../../shared/constants'
@@ -136,7 +137,7 @@ function ExpenseForm({
           {saveLabel}
         </button>
       </div>
-      <RequestFeedback saved={operation.saved} error={operation.error} reload={reload} />
+      <RequestFeedback error={operation.error} reload={reload} />
     </form>
   )
 }
@@ -299,14 +300,19 @@ export function AnalyticsPage() {
 
   return (
     <div className="form-stack analytics-page">
-      <h1>{copy.title}</h1>
+      <div className="page-heading">
+        <h1>{copy.title}</h1>
+        <button type="button" onClick={analytics.reload} disabled={analytics.loading}>
+          {copy.refresh}
+        </button>
+      </div>
+      <RequestFeedback error={settings.error} reload={settings.reload} />
       <form
-        className="panel form-stack"
+        className="panel form-stack filters"
         key={`${params}:${report?.filters.from}:${report?.filters.to}`}
         onSubmit={filter}
       >
-        <p className="muted">{copy.periodRule}</p>
-        <div className="form-grid">
+        <div className="form-actions">
           <label>
             {registryText.from}
             <input
@@ -319,70 +325,71 @@ export function AnalyticsPage() {
             {registryText.to}
             <input name="to" type="date" defaultValue={params.get('to') ?? report?.filters.to} />
           </label>
-          <label>
-            {registryText.channel}
-            <input
-              name="channel"
-              list="analytics-channels"
-              pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
-              defaultValue={params.get('channel') ?? ''}
-            />
-          </label>
-          <label>
-            {registryText.source}
-            <select name="source" defaultValue={selectedSource ?? ''}>
-              <option value="">{registryText.all}</option>
-              <option value={unknownSourceFilter}>{copy.unknownSource}</option>
-              {Array.from(sources, ([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {registryText.zone}
-            <input
-              name="zone"
-              list="analytics-zones"
-              pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
-              defaultValue={params.get('zone') ?? ''}
-            />
-          </label>
-          <label>
-            {registryText.category}
-            <input
-              name="category"
-              list="analytics-categories"
-              pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
-              defaultValue={params.get('category') ?? ''}
-            />
-          </label>
-        </div>
-        <datalist id="analytics-channels">
-          {Object.entries(channelLabels).map(([code, label]) => (
-            <option key={code} value={code} label={label} />
-          ))}
-        </datalist>
-        <datalist id="analytics-zones">
-          {settings.data?.zones.map(({ code, name }) => (
-            <option key={code} value={code} label={name} />
-          ))}
-        </datalist>
-        <datalist id="analytics-categories">
-          {settings.data?.categories.map(({ code, name }) => (
-            <option key={code} value={code} label={name} />
-          ))}
-        </datalist>
-        <div className="form-actions">
           <button type="submit" className="primary">
             {copy.apply}
           </button>
           <Link to="/analytics">{copy.reset}</Link>
-          <button type="button" onClick={analytics.reload} disabled={analytics.loading}>
-            {copy.refresh}
-          </button>
         </div>
+        <details open={['source', 'channel', 'zone', 'category'].some((key) => params.has(key))}>
+          <summary>{filterLabel}</summary>
+          <div className="form-grid">
+            <label>
+              {registryText.channel}
+              <input
+                name="channel"
+                list="analytics-channels"
+                pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
+                defaultValue={params.get('channel') ?? ''}
+              />
+            </label>
+            <label>
+              {registryText.source}
+              <select name="source" defaultValue={selectedSource ?? ''}>
+                <option value="">{registryText.all}</option>
+                <option value={unknownSourceFilter}>{copy.unknownSource}</option>
+                {Array.from(sources, ([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {registryText.zone}
+              <input
+                name="zone"
+                list="analytics-zones"
+                pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
+                defaultValue={params.get('zone') ?? ''}
+              />
+            </label>
+            <label>
+              {registryText.category}
+              <input
+                name="category"
+                list="analytics-categories"
+                pattern="[a-z0-9][a-z0-9_\x2d]{0,63}"
+                defaultValue={params.get('category') ?? ''}
+              />
+            </label>
+          </div>
+          <datalist id="analytics-channels">
+            {Object.entries(channelLabels).map(([code, label]) => (
+              <option key={code} value={code} label={label} />
+            ))}
+          </datalist>
+          <datalist id="analytics-zones">
+            {settings.data?.zones.map(({ code, name }) => (
+              <option key={code} value={code} label={name} />
+            ))}
+          </datalist>
+          <datalist id="analytics-categories">
+            {settings.data?.categories.map(({ code, name }) => (
+              <option key={code} value={code} label={name} />
+            ))}
+          </datalist>
+        </details>
+        <small>{copy.periodRule}</small>
       </form>
       {analytics.loading ? (
         <Loading />
@@ -395,21 +402,45 @@ export function AnalyticsPage() {
             {report.filters.from} — {report.filters.to} · {copy.updated}{' '}
             {formatMoscowTime(report.updatedAt)}
           </p>
-          <div className="form-grid">
+          <div className="panel highlights">
+            <Metrics
+              rows={[
+                [copy.requestTotal, report.requests.total],
+                [copy.completedCount, report.requests.statuses.completed],
+                [
+                  copy.completionRate,
+                  fraction(report.requests.statuses.completed, report.requests.total),
+                ],
+                [copy.sentOffers, report.workload.reduce((sum, row) => sum + row.sent, 0)],
+                [copy.activeSubscriptions, report.subscriptions.total.active],
+                [
+                  copy.expenses,
+                  report.expenses.length
+                    ? money(report.expenses.reduce((sum, row) => sum + row.amount, 0))
+                    : copy.noData,
+                ],
+              ]}
+            />
+          </div>
+          <div className="form-grid report-grid">
             <section className="panel form-stack">
               <h2>{copy.requests}</h2>
               <p className="muted">{copy.requestsRule}</p>
+              <div className="distribution">
+                {Object.entries(requestStatusLabels).map(([status, name]) => {
+                  const count =
+                    report.requests.statuses[status as keyof Report['requests']['statuses']]
+                  return (
+                    <div key={status}>
+                      <span>{name}</span>
+                      <progress aria-label={name} max={report.requests.total || 1} value={count} />
+                      <strong>{count}</strong>
+                    </div>
+                  )
+                })}
+              </div>
               <Metrics
                 rows={[
-                  [copy.requestTotal, report.requests.total],
-                  [
-                    copy.completionRate,
-                    fraction(report.requests.statuses.completed, report.requests.total),
-                  ],
-                  ...Object.entries(requestStatusLabels).map(([status, name]): Metric => [
-                    name,
-                    report.requests.statuses[status as keyof Report['requests']['statuses']],
-                  ]),
                   [copy.paid, report.requests.paid],
                   [copy.unknownPayment, report.requests.unknownPayment],
                 ]}

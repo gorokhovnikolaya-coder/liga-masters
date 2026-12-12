@@ -6,7 +6,7 @@ import { signIn } from './api'
 import { loginLabel, passwordLabel, signInLabel, signInTitle } from './constants'
 
 export function SignIn({ onSignIn }: { onSignIn: (account: StaffAccount) => void }) {
-  const operation = useAdminAction()
+  const operation = useAdminAction(false)
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -23,7 +23,7 @@ export function SignIn({ onSignIn }: { onSignIn: (account: StaffAccount) => void
   return (
     <section className="sign-in">
       <h1>{signInTitle}</h1>
-      <form className="panel form-stack" onSubmit={submit}>
+      <form className="form-stack" onSubmit={submit}>
         <label>
           {loginLabel}
           <input name="username" required autoComplete="username" autoCapitalize="off" />

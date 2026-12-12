@@ -1,24 +1,24 @@
-import { Link, useParams } from 'react-router'
+import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { Link, useParams, useLocation } from 'react-router'
 import type { PilotSettings } from '../../../../server/src/admin/settings'
-import { requestStatusLabels } from '../../../../server/src/requests/constants'
 import type { Intervention } from '../../../../server/src/requests/interventions'
 import { formatRequestEstimate } from '../../../../server/src/requests/messages'
 import { useAdminAction, useAdminData } from '../../shared/api/admin-data'
 import { readSettings } from '../../shared/api/reference-data'
 import { formatChannel, formatRubles } from '../../shared/format'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
+import { OfferHistory } from './OfferHistory'
+import { RequestActions } from './RequestActions'
+import { RequestStatus } from './RequestStatus'
 import { readRequest, type RequestDetail } from './api'
 import { registryText as copy, requestActionLabels, requestEventLabels } from './constants'
 import { displayTime } from './format'
-import { OfferHistory } from './OfferHistory'
-import { RequestActions } from './RequestActions'
 
 function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: PilotSettings }) {
   const { request, estimates, candidates, offers, history, notifications } = detail
   const { visitResult, proposedChange } = request
   const zone = settings?.zones.find(({ code }) => code === request.zone)?.name ?? request.zone
   const values = [
-    [copy.createdAt, displayTime(request.createdAt)],
     [copy.channel, formatChannel(request.channel)],
     [
       copy.source,
@@ -35,16 +35,12 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
         : copy.selected,
       displayTime(request.startsAt),
     ],
-    [
-      copy.master,
-      request.masterId && <Link to={'/masters/' + request.masterId}>{request.masterName}</Link>,
-    ],
   ]
   return (
     <>
       <section className="panel">
         <h2>{copy.data}</h2>
-        <dl className="form-grid schedule">
+        <dl className="form-grid">
           {values.map(([label, value], index) => (
             <div key={index}>
               <dt>{label}</dt>
@@ -97,7 +93,7 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
       {visitResult && (
         <section className="panel">
           <h2>{copy.result}</h2>
-          <dl className="form-grid schedule">
+          <dl className="form-grid">
             <div>
               <dt>{copy.price}</dt>
               <dd>
@@ -123,9 +119,36 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
           </dl>
         </section>
       )}
+      <section className="panel">
+        <h2>{copy.history}</h2>
+        {history.length ? (
+          <ul className="timeline">
+            {history.map(({ id, actor, action, at, changes }) => {
+              const event = action.replace(/^request\./, '')
+              const label =
+                requestActionLabels[event as keyof typeof requestActionLabels] ??
+                requestEventLabels[event] ??
+                event
+              const consent = changes.consent as Intervention['consent']
+              return (
+                <li key={id}>
+                  <strong>{label}</strong>
+                  <small>
+                    {displayTime(at)} · {actor ?? copy.client}
+                  </small>
+                  {typeof changes.reason === 'string' && ' · ' + changes.reason}
+                  {consent && ' · ' + consent.method + ', ' + displayTime(consent.at)}
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p>{copy.noActions}</p>
+        )}
+      </section>
       {request.status === 'waiting_assignment' && (
-        <section className="panel">
-          <h2>{copy.candidates}</h2>
+        <details className="panel">
+          <summary>{copy.candidates}</summary>
           {candidates.length ? (
             <ul>
               {candidates.map(({ id, name, status }) => (
@@ -137,12 +160,15 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
           ) : (
             <p>{copy.noCandidates}</p>
           )}
-        </section>
+        </details>
       )}
-      <OfferHistory offers={offers} currentAttempt={request.attemptId} />
+      <details className="panel">
+        <summary>{copy.offers}</summary>
+        <OfferHistory offers={offers} currentAttempt={request.attemptId} />
+      </details>
       {notifications.length > 0 && (
-        <section className="panel">
-          <h2>{copy.notifications}</h2>
+        <details className="panel">
+          <summary>{copy.notifications}</summary>
           <ul>
             {notifications.map(({ at, reason, client, channel }, index) => (
               <li key={index}>
@@ -152,81 +178,66 @@ function RequestCard({ detail, settings }: { detail: RequestDetail; settings?: P
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
-      <section className="panel">
-        <h2>{copy.history}</h2>
-        {history.length ? (
-          <ul>
-            {history.map(({ id, actor, action, at, changes }) => {
-              const event = action.replace(/^request\./, '')
-              const label =
-                requestActionLabels[event as keyof typeof requestActionLabels] ??
-                requestEventLabels[event] ??
-                event
-              const consent = changes.consent as Intervention['consent']
-              return (
-                <li key={id}>
-                  {displayTime(at)} · {actor ?? copy.client} · {label}
-                  {typeof changes.reason === 'string' && ' · ' + changes.reason}
-                  {consent && ' · ' + consent.method + ', ' + displayTime(consent.at)}
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <p>{copy.noActions}</p>
-        )}
-      </section>
     </>
   )
 }
 
 function ExistingRequest({ id }: { id: string }) {
+  const state = useLocation().state as { registry?: string } | null
   const detail = useAdminData(readRequest, id)
   const settings = useAdminData(readSettings)
   const operation = useAdminAction()
   const request = detail.data?.request
   return (
     <>
-      <Link to="/requests" className="back-link">
+      <Link to={{ pathname: '/requests', search: state?.registry }} className="back-link">
+        <ArrowLeft />
         {copy.title}
       </Link>
       <div className="page-heading">
-        <h1>{request ? '№' + request.number : copy.title}</h1>
+        <div className="title-line">
+          <h1>{request ? '№' + request.number : copy.title}</h1>
+          {request && (
+            <>
+              <RequestStatus entry={request} />
+              <small>
+                {copy.createdAt} · {displayTime(request.createdAt)}
+              </small>
+            </>
+          )}
+        </div>
         <button
           type="button"
           onClick={detail.reload}
           disabled={detail.loading || operation.pending}
         >
+          <RefreshCw />
           {copy.refresh}
         </button>
       </div>
-      {request && (
-        <p>
-          {requestStatusLabels[request.status]}
-          {request.status === 'waiting_assignment' &&
-            ' · ' + (request.paused ? copy.paused : copy.active)}
-          {request.deliveryFailed && ' · ' + copy.error}
-        </p>
-      )}
       <RequestFeedback error={detail.error} reload={detail.reload} />
       <RequestFeedback error={settings.error} reload={settings.reload} />
-      <RequestFeedback error={operation.error} saved={operation.saved} />
+      <RequestFeedback error={operation.error} />
       {detail.loading ? (
         <Loading />
       ) : (
         detail.data && (
-          <>
-            <RequestActions
-              key={detail.data.request.version}
-              detail={detail.data}
-              settings={settings.data}
-              reload={detail.reload}
-              operation={operation}
-            />
-            <RequestCard detail={detail.data} settings={settings.data} />
-          </>
+          <div className="workspace">
+            <aside>
+              <RequestActions
+                key={detail.data.request.version}
+                detail={detail.data}
+                settings={settings.data}
+                reload={detail.reload}
+                operation={operation}
+              />
+            </aside>
+            <div className="form-stack">
+              <RequestCard detail={detail.data} settings={settings.data} />
+            </div>
+          </div>
         )
       )}
     </>

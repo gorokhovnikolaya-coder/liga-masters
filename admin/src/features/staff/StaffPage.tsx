@@ -2,6 +2,7 @@ import type { FormEvent } from 'react'
 import type { StaffAccount } from '../../../../server/src/admin/staff'
 import { useAdminAction, useAdminData } from '../../shared/api/admin-data'
 import { savingLabel, statusLabel } from '../../shared/constants'
+import { Badge } from '../../shared/ui/Badge'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
 import { loginLabel, passwordLabel } from '../session/constants'
 import { createStaff, disableStaff, listStaff } from './api'
@@ -56,12 +57,21 @@ export function StaffPage({ current }: { current: StaffAccount }) {
               {staff.data.map((account) => (
                 <tr key={account.id}>
                   <th scope="row">{account.username}</th>
-                  <td>{account.enabled ? staffEnabledLabel : staffDisabledLabel}</td>
+                  <td>
+                    <Badge tone={account.enabled ? 'success' : 'neutral'}>
+                      {account.enabled ? staffEnabledLabel : staffDisabledLabel}
+                    </Badge>
+                  </td>
                   <td>
                     {account.enabled && account.id !== current.id && (
                       <button
                         type="button"
-                        onClick={() => disable(account.id)}
+                        className="danger"
+                        onClick={() => {
+                          if (window.confirm(disableStaffLabel + ' ' + account.username + '?')) {
+                            disable(account.id)
+                          }
+                        }}
                         disabled={operation.pending}
                       >
                         {disableStaffLabel}
@@ -106,7 +116,7 @@ export function StaffPage({ current }: { current: StaffAccount }) {
             <small id="new-password-hint">{passwordHint}</small>
           </label>
         </div>
-        <RequestFeedback error={operation.error} saved={operation.saved} />
+        <RequestFeedback error={operation.error} />
         <div>
           <button className="primary" type="submit" disabled={operation.pending}>
             {operation.pending ? savingLabel : createStaffLabel}

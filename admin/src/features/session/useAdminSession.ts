@@ -7,15 +7,16 @@ import { readSession, signOut } from './api'
 export function useAdminSession() {
   const [session, setSession] = useState<{
     account?: StaffAccount
+    expired?: boolean
     error?: string
     ready: boolean
   }>({ ready: false })
   const [revision, setRevision] = useState(0)
-  const logout = useAdminAction()
+  const logout = useAdminAction(false)
 
   useEffect(() => {
     const controller = new AbortController()
-    const clearSession = () => setSession({ ready: true })
+    const clearSession = () => setSession({ ready: true, expired: true })
     window.addEventListener(sessionEnded, clearSession)
     void readSession(controller.signal).then(
       (account) => {

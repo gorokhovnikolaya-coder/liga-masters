@@ -10,6 +10,7 @@ import {
   verifiedLabel,
   weeklyTitle,
 } from '../masters/constants'
+import { requestActionLabels, registryText } from '../requests/constants'
 import { loginLabel } from '../session/constants'
 import {
   bookingDaysLabel,
@@ -18,7 +19,7 @@ import {
   workingHoursTitle,
 } from '../settings/constants'
 
-export const auditTitle = 'Журнал'
+export const auditTitle = 'Журнал операций'
 export const newerAuditLabel = 'Новые записи'
 export const olderAuditLabel = 'Старые записи'
 export const noAuditEntries = 'Операций пока нет.'
@@ -31,6 +32,9 @@ export const auditTargetLabel = 'Идентификатор записи'
 export const auditChannelLabels = { telegram: 'Telegram', max: 'MAX' }
 
 export const auditActionLabels: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(requestActionLabels).map(([key, label]) => ['request.' + key, label]),
+  ),
   'analytics.expense_created': 'Внесён расход привлечения',
   'analytics.expense_updated': 'Исправлен расход привлечения',
   'subscription.recorded': 'Записана оплата подписки',
@@ -54,6 +58,18 @@ export const auditActionLabels: Record<string, string> = {
 }
 
 export const auditFieldLabels: Record<string, string> = {
+  attemptId: 'Попытка поиска',
+  masterId: registryText.master,
+  offerId: 'Предложение',
+  consent: registryText.consent,
+  fields: 'Изменённые поля',
+  result: registryText.result,
+  previousResult: 'Предыдущий результат',
+  correctedResult: 'Исправленный результат',
+  price: registryText.price,
+  paid: registryText.paid,
+  termsChanged: registryText.termsChanged,
+  method: registryText.method,
   channel: 'Канал предложений',
   day: 'Дата расхода',
   source: 'Источник',
@@ -61,12 +77,12 @@ export const auditFieldLabels: Record<string, string> = {
   startAt: 'Начало периода',
   endAt: 'Окончание периода',
   paidAt: 'Дата и время оплаты',
-  at: 'Дата и время возврата',
+  at: 'Дата и время',
   amount: 'Сумма',
   basis: 'Основание',
   reason: 'Причина',
   active: 'Активность позиции',
-  version: 'Версия прайса',
+  version: 'Версия',
   username: loginLabel,
   enabled: statusLabel,
   name: masterNameLabel,

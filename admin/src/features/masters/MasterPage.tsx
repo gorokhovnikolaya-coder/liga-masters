@@ -1,3 +1,5 @@
+import { SectionTabs } from '../../shared/ui/Tabs'
+import { Badge } from '../../shared/ui/Badge'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { CatalogEntry, PilotSettings } from '../../../../server/src/admin/settings'
@@ -20,10 +22,12 @@ import {
 } from '../../shared/constants'
 import { formatMoscowTime } from '../../shared/format'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
-import { MasterRequestHistory } from '../requests/MasterRequestHistory'
+import { MasterRequestHistory, useMasterHistory } from '../requests/MasterRequestHistory'
 import { createMaster, issueInvitation, readMaster, revokeInvitation, updateMaster } from './api'
 import {
   activationHint,
+  masterTabs,
+  inactiveHint,
   addMasterLabel,
   availabilityTitle,
   contactLabel,
@@ -127,7 +131,7 @@ function MasterForm({
   return (
     <form className="panel form-stack" onSubmit={save}>
       {card && <h2>{masterProfileTitle}</h2>}
-      <fieldset className="form-grid form-fields" disabled={operation.pending}>
+      <fieldset className="form-grid master-fields" disabled={operation.pending}>
         <label>
           {masterNameLabel}
           <input name="name" required maxLength={120} defaultValue={card?.name} />
@@ -197,7 +201,7 @@ function MasterForm({
           />
         ))}
       </fieldset>
-      <RequestFeedback error={operation.error} saved={operation.saved} reload={reload} />
+      <RequestFeedback error={operation.error} reload={reload} />
       <div>
         <button type="submit" className="primary" disabled={operation.pending}>
           {operation.pending ? savingLabel : saveLabel}
@@ -223,6 +227,9 @@ function InvitationPanel({ card, reload }: { card: MasterCard; reload: () => voi
   }
 
   function revoke() {
+    if (!window.confirm(revokeInvitationLabel + '?')) {
+      return
+    }
     void operation.run(async () => {
       await revokeInvitation(card.id)
       setIssued(undefined)
@@ -343,37 +350,56 @@ function ExistingMaster({
   settings: ReturnType<typeof useAdminData<SettingsDocument>>
 }) {
   const operation = useAdminAction()
+  const history = useMasterHistory(id)
   const { data: card, error, reload } = useAdminData(readMaster, id)
   return (
     <>
       <Link className="back-link" to="/masters">
         {mastersTitle}
       </Link>
-      <h1>{card?.name ?? masterProfileTitle}</h1>
+      <div className="title-line">
+        <h1>{card?.name ?? masterProfileTitle}</h1>
+        {card && (
+          <Badge tone={card.status === 'active' ? 'success' : 'warning'}>
+            {masterStatuses[card.status]}
+          </Badge>
+        )}
+      </div>
+      {card && card.status !== 'active' && <p className="warning">{inactiveHint}</p>}
       <RequestFeedback error={error} reload={reload} />
       <RequestFeedback error={settings.error} reload={settings.reload} />
       {card ? (
-        <>
-          {settings.data && (
-            <MasterForm
-              key={card.version}
-              card={card}
-              settings={settings.data}
-              reload={reload}
-              operation={operation}
-            />
-          )}
-          <InvitationPanel card={card} reload={reload} />
-          <SubscriptionPanel masterId={card.id} />
-          <section className="panel">
-            <h2>{availabilityTitle}</h2>
-            <div className="form-grid">
-              <Availability title={weeklyTitle} schedule={card.weekly} weekly />
-              <Availability title={exceptionsTitle} schedule={card.exceptions} />
-            </div>
-          </section>
-          <MasterRequestHistory id={card.id} />
-        </>
+        <SectionTabs
+          label={masterProfileTitle}
+          items={{
+            [masterTabs.overview]: (
+              <div className="form-stack">
+                {settings.data && (
+                  <MasterForm
+                    key={card.version}
+                    card={card}
+                    settings={settings.data}
+                    reload={reload}
+                    operation={operation}
+                  />
+                )}
+                <InvitationPanel card={card} reload={reload} />
+              </div>
+            ),
+            [masterTabs.schedule]: (
+              <section className="panel">
+                <h2>{availabilityTitle}</h2>
+                <div className="form-grid">
+                  <Availability title={weeklyTitle} schedule={card.weekly} weekly />
+                  <Availability title={exceptionsTitle} schedule={card.exceptions} />
+                </div>
+              </section>
+            ),
+            [masterTabs.requests]: <MasterRequestHistory history={history} />,
+            [masterTabs.payments]: <SubscriptionPanel masterId={card.id} />,
+            [masterTabs.offers]: <MasterRequestHistory history={history} offers />,
+          }}
+        />
       ) : (
         !error && <Loading />
       )}

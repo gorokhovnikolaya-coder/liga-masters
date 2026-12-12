@@ -18,3 +18,4 @@ export const workingHoursHint =
 
 export const diagnosticPublishHint =
   'Изменения условий диагностики вступят в силу после публикации прайса.'
+export const catalogsTitle = 'Справочники'

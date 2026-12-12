@@ -1,5 +1,8 @@
 export const analyticsText = {
   title: 'Аналитика',
+  completedCount: 'Выполнено заявок',
+  sentOffers: 'Доставлено предложений',
+  activeSubscriptions: 'Активные подписки на конец периода',
   noData: 'Нет данных',
   unknownSource: 'Не определён',
   apply: 'Применить',

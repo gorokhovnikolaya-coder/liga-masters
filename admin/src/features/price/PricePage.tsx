@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Plus, Upload } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type {
   DiagnosticTerms,
@@ -7,11 +8,14 @@ import type {
   PricePosition,
 } from '../../../../server/src/price/types'
 import { useAdminAction, useAdminData } from '../../shared/api/admin-data'
-import { diagnosticMinutesLabel } from '../../shared/constants'
+import { diagnosticMinutesLabel, filterLabel } from '../../shared/constants'
 import { formatMoscowTime } from '../../shared/format'
+import { Badge } from '../../shared/ui/Badge'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
+import { CatalogSelect, PricePositionForm } from './PricePositionForm'
 import { publishPrice, readPrice, readPriceVersion, savePricePosition } from './api'
 import {
+  priceTable,
   priceActive,
   priceAllCategories,
   priceAllSpecializations,
@@ -47,7 +51,6 @@ import {
   priceVersionLabel,
   priceViewPosition,
 } from './constants'
-import { CatalogSelect, PricePositionForm } from './PricePositionForm'
 
 const number = new Intl.NumberFormat('ru-RU')
 const amount = (value: number | null) =>
@@ -171,68 +174,109 @@ export function PricePage() {
   const [category, setCategory] = useState('')
   const [specialization, setSpecialization] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<string>()
   const data = price.data
   const editedPosition = data?.draft.find(({ id }) => id === editing)
   const publishedById = new Map(
     data?.published?.positions.map((position) => [position.id, position]),
   )
   const queryText = query.trim().toLocaleLowerCase('ru-RU')
-  const filtered = data?.draft.filter(
-    (position) =>
-      [position.name, position.description].some((text) =>
-        text.toLocaleLowerCase('ru-RU').includes(queryText),
-      ) &&
-      (!category || category === position.category) &&
-      (!specialization || specialization === position.specialization),
-  )
-
+  const rows =
+    data?.draft.map((position) => {
+      const published = publishedById.get(position.id)
+      const draftTerms = positionTerms(position, data)
+      const publishedTerms =
+        published && data.published ? positionTerms(published, data.published.catalogs) : undefined
+      const changed = publishedTerms
+        ? (Object.keys(draftTerms) as (keyof PriceFields)[]).some(
+            (field) => publishedTerms[field] !== draftTerms[field],
+          )
+        : position.active
+      return { position, published, draftTerms, publishedTerms, changed }
+    }) ?? []
+  const filtered = rows
+    .filter(
+      ({ position }) =>
+        [position.name, position.description].some((text) =>
+          text.toLocaleLowerCase('ru-RU').includes(queryText),
+        ) &&
+        (!category || category === position.category) &&
+        (!specialization || specialization === position.specialization),
+    )
+    .sort((a, b) => a.draftTerms.category.localeCompare(b.draftTerms.category, 'ru'))
+  function confirmPublish() {
+    const diagnosticChanged =
+      data?.diagnostic?.terms !== data?.published?.diagnostic?.terms ||
+      data?.diagnostic?.minutes !== data?.published?.diagnostic?.minutes
+    const changed = rows.filter((row) => row.changed)
+    return window.confirm(
+      [
+        priceTable.confirm,
+        priceTable.changes + ' · ' + changed.length,
+        ...changed.slice(0, 5).map((row) => row.position.name),
+        changed.length > 5 ? '…' : '',
+        diagnosticChanged ? priceTable.diagnostic : priceTable.unchanged,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+  }
   return (
     <>
       <h1>{priceTitle}</h1>
       <div className="form-stack">
         <RequestFeedback error={price.error} reload={price.reload} />
-        <RequestFeedback error={operation.error} saved={operation.saved} reload={price.reload} />
+        <RequestFeedback error={operation.error} reload={price.reload} />
         {!data && !price.error && <Loading />}
         {data && (
           <>
             <section className="panel form-stack">
               <div className="page-heading">
-                <h2>{priceDraftTitle}</h2>
-                <span className="muted">
-                  {data.published
-                    ? pricePublishedTitle +
-                      ' · ' +
-                      priceVersionLabel.toLowerCase() +
-                      ' ' +
-                      data.published.version
-                    : priceNoVersion}
-                </span>
-              </div>
-              {data.invalidIds.length > 0 && <p className="feedback">{priceDraftInvalid}</p>}
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={pending || editing !== null || data.invalidIds.length > 0}
-                  onClick={() => {
-                    void operation.run(async () => {
-                      await publishPrice({
-                        revision: data.revision,
-                        settingsVersion: data.settingsVersion,
+                <div className="title-line">
+                  <Badge tone="warning">{priceDraftTitle}</Badge>
+                  <span className="muted">
+                    {data.published
+                      ? pricePublishedTitle +
+                        ' · ' +
+                        priceVersionLabel.toLowerCase() +
+                        ' ' +
+                        data.published.version
+                      : priceNoVersion}
+                  </span>
+                </div>
+                {data.invalidIds.length > 0 && <p className="feedback">{priceDraftInvalid}</p>}
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={pending || editing !== null || data.invalidIds.length > 0}
+                    onClick={() => {
+                      if (!confirmPublish()) {
+                        return
+                      }
+                      void operation.run(async () => {
+                        await publishPrice({
+                          revision: data.revision,
+                          settingsVersion: data.settingsVersion,
+                        })
+                        price.reload()
                       })
-                      price.reload()
-                    })
-                  }}
-                >
-                  {operation.pending && editing === null ? pricePublishingLabel : pricePublishLabel}
-                </button>
-                <button
-                  type="button"
-                  disabled={pending || editing !== null}
-                  onClick={() => setEditing('new')}
-                >
-                  {priceNewPosition}
-                </button>
+                    }}
+                  >
+                    <Upload />
+                    {operation.pending && editing === null
+                      ? pricePublishingLabel
+                      : pricePublishLabel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending || editing !== null}
+                    onClick={() => setEditing('new')}
+                  >
+                    <Plus />
+                    {priceNewPosition}
+                  </button>
+                </div>
               </div>
               <div className="form-grid">
                 <label>
@@ -243,20 +287,30 @@ export function PricePage() {
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </label>
-                <CatalogSelect
-                  name="category-filter"
-                  label={priceFieldLabels.category}
-                  entries={data.categories}
-                  emptyLabel={priceAllCategories}
-                  onChange={setCategory}
-                />
-                <CatalogSelect
-                  name="specialization-filter"
-                  label={priceFieldLabels.specialization}
-                  entries={data.specializations}
-                  emptyLabel={priceAllSpecializations}
-                  onChange={setSpecialization}
-                />
+                <details className="price-filters">
+                  <summary>
+                    {filterLabel}
+                    {category || specialization
+                      ? ' · ' + [category, specialization].filter(Boolean).length
+                      : ''}
+                  </summary>
+                  <div className="form-grid">
+                    <CatalogSelect
+                      name="category-filter"
+                      label={priceFieldLabels.category}
+                      entries={data.categories}
+                      emptyLabel={priceAllCategories}
+                      onChange={setCategory}
+                    />
+                    <CatalogSelect
+                      name="specialization-filter"
+                      label={priceFieldLabels.specialization}
+                      entries={data.specializations}
+                      emptyLabel={priceAllSpecializations}
+                      onChange={setSpecialization}
+                    />
+                  </div>
+                </details>
               </div>
             </section>
             {editing !== null && (
@@ -279,67 +333,117 @@ export function PricePage() {
                 }}
               />
             )}
-            {filtered?.length === 0 && (
+            {filtered.length === 0 && (
               <p className="panel">{data.draft.length ? priceNoSearchResults : priceNoPositions}</p>
             )}
-            {filtered?.map((position) => {
-              const published = publishedById.get(position.id)
-              const draftTerms = positionTerms(position, data)
-              const publishedTerms =
-                published && data.published
-                  ? positionTerms(published, data.published.catalogs)
-                  : undefined
-              const changed = publishedTerms
-                ? (Object.keys(draftTerms) as (keyof PriceFields)[]).some(
-                    (field) => publishedTerms[field] !== draftTerms[field],
-                  )
-                : position.active
-              return (
-                <section key={position.id} className="panel form-stack">
-                  <div className="top-bar-inner">
-                    <div>
-                      <h2>{position.name || priceUnnamedPosition}</h2>
-                      <p className="muted">
-                        {position.active ? priceActive : priceArchived}
-                        {changed && ' · ' + pricePositionChanged}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={pending || editing !== null}
-                      onClick={() => setEditing(position.id)}
-                    >
-                      {priceEditPosition}
-                    </button>
-                  </div>
-                  {data.invalidIds.includes(position.id) && (
-                    <p className="feedback">{pricePositionInvalid}</p>
-                  )}
-                  <details>
-                    <summary>{changed ? priceCompare : priceViewPosition}</summary>
-                    <div className="form-grid">
-                      <div>
-                        <h3>{priceDraftTitle}</h3>
-                        <PositionTerms fields={draftTerms} updatedAt={position.updatedAt} />
-                      </div>
-                      {changed && (
-                        <div>
-                          <h3>{pricePublishedTitle}</h3>
-                          {published && publishedTerms ? (
-                            <PositionTerms
-                              fields={publishedTerms}
-                              updatedAt={published.updatedAt}
-                            />
-                          ) : (
-                            <p>{pricePositionMissing}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </details>
-                </section>
-              )
-            })}
+
+            {filtered.length > 0 && (
+              <div className="panel table-scroll price-list">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        priceFieldLabels.name,
+                        priceTable.range,
+                        priceTable.duration,
+                        priceArchiveStatus,
+                        priceCompare,
+                        priceEditPosition,
+                      ].map((label) => (
+                        <th key={label}>
+                          {label === priceCompare || label === priceEditPosition ? null : label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map(
+                      ({ position, published, draftTerms, publishedTerms, changed }, index) => {
+                        const opened = expanded === position.id
+                        return (
+                          <Fragment key={position.id}>
+                            {filtered[index - 1]?.draftTerms.category !== draftTerms.category && (
+                              <tr className="group">
+                                <th colSpan={6}>{draftTerms.category || priceUnspecified}</th>
+                              </tr>
+                            )}
+                            <tr className={changed ? 'changed' : ''}>
+                              <th scope="row">
+                                {position.name || priceUnnamedPosition}
+                                <small>
+                                  {draftTerms.specialization} · {position.unit}
+                                </small>
+                                {data.invalidIds.includes(position.id) && (
+                                  <small className="danger">{pricePositionInvalid}</small>
+                                )}
+                              </th>
+                              <td>
+                                {draftTerms.min} – {draftTerms.max}
+                              </td>
+                              <td>
+                                {position.minutes ?? '—'}{' '}
+                                <span className="mobile-unit">{priceTable.minutes}</span>
+                              </td>
+                              <td>
+                                {draftTerms.active}
+                                {changed && (
+                                  <small className="warning">{pricePositionChanged}</small>
+                                )}
+                              </td>
+                              <td>
+                                <button
+                                  className="link"
+                                  aria-expanded={opened}
+                                  onClick={() => setExpanded(opened ? undefined : position.id)}
+                                >
+                                  {changed ? priceCompare : priceViewPosition}
+                                </button>
+                              </td>
+                              <td>
+                                <button
+                                  disabled={pending || editing !== null}
+                                  onClick={() => setEditing(position.id)}
+                                >
+                                  {priceEditPosition}
+                                </button>
+                              </td>
+                            </tr>
+                            {opened && (
+                              <tr className="comparison">
+                                <td colSpan={6}>
+                                  <div className="form-grid">
+                                    <div>
+                                      <h3>{priceDraftTitle}</h3>
+                                      <PositionTerms
+                                        fields={draftTerms}
+                                        updatedAt={position.updatedAt}
+                                      />
+                                    </div>
+                                    {changed && (
+                                      <div>
+                                        <h3>{pricePublishedTitle}</h3>
+                                        {published && publishedTerms ? (
+                                          <PositionTerms
+                                            fields={publishedTerms}
+                                            updatedAt={published.updatedAt}
+                                          />
+                                        ) : (
+                                          <p>{pricePositionMissing}</p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        )
+                      },
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <section className="panel form-stack">
               <h2>{priceDiagnosticTitle}</h2>
               <div className="form-grid">

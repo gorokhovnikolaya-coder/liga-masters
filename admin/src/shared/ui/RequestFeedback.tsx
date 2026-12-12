@@ -1,14 +1,6 @@
-import { loadingLabel, retryLabel, savedLabel } from '../constants'
+import { loadingLabel, retryLabel } from '../constants'
 
-export function RequestFeedback({
-  error,
-  saved,
-  reload,
-}: {
-  error?: string
-  saved?: boolean
-  reload?: () => void
-}) {
+export function RequestFeedback({ error, reload }: { error?: string; reload?: () => void }) {
   if (error) {
     return (
       <div className="feedback">
@@ -21,13 +13,16 @@ export function RequestFeedback({
       </div>
     )
   }
-  return saved ? (
-    <p className="feedback success" role="status">
-      {savedLabel}
-    </p>
-  ) : null
+  return null
 }
 
 export function Loading() {
-  return <p role="status">{loadingLabel}</p>
+  return (
+    <div className="skeleton" role="status">
+      <span className="sr-only">{loadingLabel}</span>
+      <i />
+      <i />
+      <i />
+    </div>
+  )
 }

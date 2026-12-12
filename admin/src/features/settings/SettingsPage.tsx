@@ -21,6 +21,7 @@ import {
   bookingDaysLabel,
   bookingTitle,
   catalogHint,
+  catalogsTitle,
   diagnosticPublishHint,
   diagnosticTermsLabel,
   settingsTitle,
@@ -164,6 +165,7 @@ function SettingsForm({
         </div>
       </section>
       <section className="panel form-stack">
+        <h2>{catalogsTitle}</h2>
         <p className="muted" id="catalog-hint">
           {catalogHint}
         </p>
@@ -181,7 +183,7 @@ function SettingsForm({
           ))}
         </div>
       </section>
-      <RequestFeedback error={operation.error} saved={operation.saved} reload={reload} />
+      <RequestFeedback error={operation.error} reload={reload} />
       <div>
         <button className="primary" type="submit" disabled={operation.pending}>
           {operation.pending ? savingLabel : saveLabel}
