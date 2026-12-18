@@ -23,7 +23,12 @@ export const priceActive = 'Активна'
 export const priceDraftInvalid =
   'Заполните обязательные поля и проверьте диапазоны цен активных позиций.'
 
-export const pricePositionInvalid = 'Проверьте поля и диапазоны цен'
+export const pricePositionInvalid = 'Проверьте поля'
+export const priceErrorMessages = {
+  required: 'Заполните для публикации',
+  catalog: 'Выберите значение из списка',
+  range: 'Цена «до» должна быть не ниже цены «от»',
+}
 export const priceCompare = 'Сравнить с публикацией'
 export const priceViewPosition = 'Условия позиции'
 export const priceBackLabel = 'К черновику прайса'

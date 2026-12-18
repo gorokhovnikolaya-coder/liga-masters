@@ -1,3 +1,4 @@
+import { priceErrors } from './validation.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { readPilotSettings, type PilotSettings } from '../admin/settings.ts'
@@ -28,19 +29,7 @@ function publishable(
   position: PricePosition,
   settings: PilotSettings,
 ): position is PublishedPosition {
-  return (
-    !!(position.name && position.unit && position.description) &&
-    settings.categories.some(({ code }) => code === position.category) &&
-    settings.specializations.some(({ code }) => code === position.specialization) &&
-    position.min !== null &&
-    position.max !== null &&
-    position.max >= position.min &&
-    position.minutes !== null &&
-    (position.trip !== 'separate' ||
-      (position.tripMin !== null &&
-        position.tripMax !== null &&
-        position.tripMax >= position.tripMin))
-  )
+  return Object.keys(priceErrors(position, settings)).length === 0
 }
 
 export async function readPublishedPrice(db: Pool | PoolClient, version?: number) {

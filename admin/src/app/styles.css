@@ -191,6 +191,7 @@ select {
   font-size: 14px;
   color: var(--text);
 }
+[aria-invalid='true'],
 input:user-invalid,
 textarea:user-invalid,
 select:user-invalid {

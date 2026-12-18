@@ -1,3 +1,4 @@
+import { priceErrors } from '../../../../server/src/price/validation'
 import { Plus, Upload } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -374,7 +375,12 @@ export function PricePage() {
                                   {draftTerms.specialization} · {position.unit}
                                 </small>
                                 {data.invalidIds.includes(position.id) && (
-                                  <small className="danger">{pricePositionInvalid}</small>
+                                  <small className="danger">
+                                    {pricePositionInvalid}:{' '}
+                                    {Object.keys(priceErrors(position, data))
+                                      .map((key) => priceFieldLabels[key as keyof PriceFields])
+                                      .join(' · ')}
+                                  </small>
                                 )}
                               </th>
                               <td>
