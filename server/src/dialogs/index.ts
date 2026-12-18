@@ -3,8 +3,9 @@ import { resolveChannelAccount, type ChannelIdentity } from '../accounts/index.t
 import { enqueueJob } from '../jobs/store.ts'
 import { completeEvent, readEvent } from '../messaging/inbox.ts'
 import type { ChannelEvent, ChannelMessage } from '../messaging/types.ts'
+import type { MaxMenu } from './max-menu.ts'
 
-type DialogState = Record<string, unknown>
+type DialogState = Record<string, unknown> & { maxMenu?: MaxMenu }
 
 export interface ConversationContext extends ChannelIdentity {
   event: ChannelEvent

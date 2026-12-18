@@ -194,3 +194,20 @@ export function interventionBody(actions: readonly string[]) {
     ['action', 'version', 'reason'],
   )
 }
+
+const menuLabel = {
+  ...stringSchema(40),
+  pattern: '^[^{}\\x00-\\x1f]*[^{}\\s\\x00-\\x1f][^{}\\x00-\\x1f]*$',
+}
+export const maxMenuBody = objectSchema({
+  revision: version,
+  draft: objectSchema({
+    welcome: { ...stringSchema(1000), pattern: '^(?=[\\s\\S]*\\S)(?:[^{}\\x00]|\\{name\\})+$' },
+    newRequest: menuLabel,
+    continueDraft: menuLabel,
+    deleteDraft: menuLabel,
+    myRequests: menuLabel,
+  }),
+})
+export const maxPublishBody = objectSchema({ revision: version })
+export const maxRollbackBody = objectSchema({ revision: version, version })

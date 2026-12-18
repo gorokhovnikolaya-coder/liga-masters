@@ -55,6 +55,9 @@ export const auditActionLabels: Record<string, string> = {
   'price.position-saved': 'Позиция прайса сохранена',
   'price.published': 'Публикация прайса',
   'settings.updated': 'Обновлены настройки',
+  'max_menu.saved': 'Сохранён черновик меню MAX',
+  'max_menu.published': 'Опубликовано меню MAX',
+  'max_menu.rolled_back': 'Восстановлено меню MAX',
 }
 
 export const auditFieldLabels: Record<string, string> = {
@@ -83,6 +86,9 @@ export const auditFieldLabels: Record<string, string> = {
   reason: 'Причина',
   active: 'Активность позиции',
   version: 'Версия',
+  revision: 'Редакция черновика',
+  previousVersion: 'Предыдущая версия',
+  sourceVersion: 'Восстановлена версия',
   username: loginLabel,
   enabled: statusLabel,
   name: masterNameLabel,

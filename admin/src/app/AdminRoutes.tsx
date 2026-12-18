@@ -1,3 +1,4 @@
+import { MaxMenuPage } from '../features/max-menu/MaxMenuPage'
 import { Link, Navigate, Route, Routes, useParams } from 'react-router'
 import type { StaffAccount } from '../../../server/src/admin/staff'
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage'
@@ -30,6 +31,7 @@ export function AdminRoutes({ account }: { account: StaffAccount }) {
       <Route path="analytics" element={<AnalyticsPage />} />
       <Route path="staff" element={<StaffPage current={account} />} />
       <Route path="settings" element={<SettingsPage />} />
+      <Route path="max-menu" element={<MaxMenuPage />} />
       <Route path="audit" element={<AuditPage />} />
       <Route path="server" element={<ServerStatus />} />
       <Route

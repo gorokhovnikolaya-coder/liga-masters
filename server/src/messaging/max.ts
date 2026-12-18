@@ -78,6 +78,9 @@ function readMaxUpdate(input: unknown, botId: string) {
     eventId,
     route: { channel: 'max', botId, destinationId: externalUserId },
     externalUserId,
+    ...(action.kind === 'start' && typeof user?.first_name === 'string'
+      ? { firstName: user.first_name.trim().slice(0, 120) }
+      : {}),
     action,
   }
   return { event, callbackId }

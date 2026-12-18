@@ -1,3 +1,5 @@
+import { changeMaxMenu, readMaxMenu } from './max-menu.ts'
+import type { MaxMenu } from '../dialogs/max-menu.ts'
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import type { Pool, PoolClient } from 'pg'
 import { saveExpense, type Expense, type ExpenseFields } from '../analytics/expenses.ts'
@@ -73,6 +75,9 @@ import {
   paymentRefundBody,
   paymentVoidBody,
   settingsBody,
+  maxMenuBody,
+  maxPublishBody,
+  maxRollbackBody,
   staffBody,
 } from './schemas.ts'
 import {
@@ -482,6 +487,41 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
           200,
         ),
       ),
+  )
+
+  app.get('/max-menu', (request, reply) => withStaff(request, reply, readMaxMenu))
+
+  function updateMenu(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    revision: number,
+    change?: { draft: MaxMenu } | { version: number },
+  ) {
+    return withStaff(request, reply, async (client, account) => {
+      const result = await changeMaxMenu(client, account.id, revision, change)
+      if (!result) {
+        reply.code(409)
+        return { error: adminConflict }
+      }
+      return result
+    })
+  }
+  app.put<{ Body: { revision: number; draft: MaxMenu } }>(
+    '/max-menu',
+    { schema: { body: maxMenuBody } },
+    (request, reply) =>
+      updateMenu(request, reply, request.body.revision, { draft: request.body.draft }),
+  )
+  app.post<{ Body: { revision: number } }>(
+    '/max-menu/publish',
+    { schema: { body: maxPublishBody } },
+    (request, reply) => updateMenu(request, reply, request.body.revision),
+  )
+  app.post<{ Body: { revision: number; version: number } }>(
+    '/max-menu/rollback',
+    { schema: { body: maxRollbackBody } },
+    (request, reply) =>
+      updateMenu(request, reply, request.body.revision, { version: request.body.version }),
   )
 
   app.get('/settings', (request, reply) =>

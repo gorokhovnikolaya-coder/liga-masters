@@ -5,6 +5,7 @@ import {
   History,
   LogOut,
   Menu,
+  MessageCircle,
   PanelLeft,
   Server,
   Settings,
@@ -19,6 +20,7 @@ import { Toaster } from 'sonner'
 import { analyticsText } from '../features/analytics/constants'
 import { auditTitle } from '../features/audit/constants'
 import { mastersTitle } from '../features/masters/constants'
+import { menuText } from '../features/max-menu/constants'
 import { priceTitle } from '../features/price/constants'
 import { registryText } from '../features/requests/constants'
 import { serverTitle } from '../features/server-status/constants'
@@ -47,6 +49,7 @@ const groups = [
     [
       ['/staff', staffTitle, UserRoundCog],
       ['/settings', settingsTitle, Settings],
+      ['/max-menu', menuText.title, MessageCircle],
       ['/audit', auditTitle, History],
       ['/server', serverTitle, Server],
     ],

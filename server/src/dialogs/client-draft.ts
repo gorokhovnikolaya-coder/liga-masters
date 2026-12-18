@@ -78,7 +78,10 @@ export async function handleClientDraft(
 
   if (command === '/draft' && token === 'delete' && stored) {
     await saveDialogState(client, context, { ...state, clientDraft: undefined, draftOpen: false })
-    return { text: copy.deleted, buttons: clientMenuButtons({ ...context, state: {} }) }
+    return {
+      text: copy.deleted,
+      buttons: clientMenuButtons({ ...context, state: { ...state, clientDraft: undefined } }),
+    }
   }
   if (newRequestsPaused(context)) {
     return { text: copy.newRequestsPaused, buttons: clientMenuButtons(context) }
