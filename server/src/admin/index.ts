@@ -1,5 +1,5 @@
 import { changeMaxMenu, readMaxMenu } from './max-menu.ts'
-import type { MaxMenu } from '../dialogs/max-menu.ts'
+import { fitsMaxWelcome, type MaxMenu } from '../dialogs/max-menu.ts'
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import type { Pool, PoolClient } from 'pg'
 import { saveExpense, type Expense, type ExpenseFields } from '../analytics/expenses.ts'
@@ -498,6 +498,11 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
     change?: { draft: MaxMenu } | { version: number },
   ) {
     return withStaff(request, reply, async (client, account) => {
+      if (change && 'draft' in change && !fitsMaxWelcome(change.draft.welcome)) {
+        reply.code(400)
+        return { error: invalidRequestMessage }
+      }
+
       const result = await changeMaxMenu(client, account.id, revision, change)
       if (!result) {
         reply.code(409)

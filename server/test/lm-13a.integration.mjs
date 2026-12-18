@@ -48,7 +48,7 @@ after(async () => {
     await db.end()
   }
 })
-async function menu(channel = 'max', action = { kind: 'start' }) {
+async function menu(channel = 'max', action = { kind: 'start' }, firstName = 'Анна') {
   let eventId = randomUUID()
   if (channel === 'max' && action.kind === 'start') {
     const timestamp = Date.now()
@@ -57,7 +57,11 @@ async function menu(channel = 'max', action = { kind: 'start' }) {
       method: 'POST',
       url: '/webhooks/max',
       headers: { 'x-max-bot-api-secret': max.webhookSecret },
-      payload: { update_type: 'bot_started', timestamp, user: { user_id: 34, first_name: 'Анна' } },
+      payload: {
+        update_type: 'bot_started',
+        timestamp,
+        user: { user_id: 34, first_name: firstName },
+      },
     })
     assert.equal(response.statusCode, 200)
   } else {
@@ -80,6 +84,9 @@ async function menu(channel = 'max', action = { kind: 'start' }) {
   )
   return message
 }
+test('19а. Длинное имя MAX с эмодзи на границе сохраняется в PostgreSQL', async () => {
+  assert.ok(await menu('max', undefined, 'А'.repeat(119) + '😀'))
+})
 const path = '/max-menu'
 async function read() {
   const response = await admin('GET', path, undefined, owner)
@@ -110,6 +117,8 @@ test('19а. Новый запуск MAX применяет публикацию 
   const save = (welcome) =>
     admin('PUT', path, { revision: initial.revision, draft: { ...draft, welcome } }, owner)
   assert.equal((await save('{phone}')).statusCode, 400)
+  assert.equal((await save('{name}'.repeat(34))).statusCode, 400)
+  assert.deepEqual(await read(), initial)
   assert.equal((await save(draft.welcome)).statusCode, 200)
   assert.deepEqual(await menu(), original)
   const saved = await read()

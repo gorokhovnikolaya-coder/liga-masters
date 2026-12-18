@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { renderWelcome } from '../../../../server/src/dialogs/max-menu'
+import { renderWelcome, fitsMaxWelcome } from '../../../../server/src/dialogs/max-menu'
 import { useAdminAction, useAdminData } from '../../shared/api/admin-data'
 import { formatMoscowTime } from '../../shared/format'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
@@ -27,6 +27,7 @@ function Editor({ data, reload }: { data: MenuDocument; reload: () => void }) {
   const fields = ['welcome', ...labels] as const
   const changed = fields.some((key) => draft[key] !== data.draft[key])
   const published = fields.every((key) => data.draft[key] === history[0].content[key])
+  const tooLong = !fitsMaxWelcome(draft.welcome)
   const valid =
     draft.welcome.trim() &&
     !/[{}]/.test(renderWelcome(draft.welcome, copy.example)) &&
@@ -65,13 +66,13 @@ function Editor({ data, reload }: { data: MenuDocument; reload: () => void }) {
             ))}
           </div>
           <RequestFeedback
-            error={!valid ? copy.invalid : operation.error}
+            error={tooLong ? copy.tooLong : !valid ? copy.invalid : operation.error}
             reload={operation.error ? reload : undefined}
           />
           <small>{copy.info}</small>
           <div className="form-actions">
             <button
-              disabled={operation.pending || !changed || !valid}
+              disabled={operation.pending || !changed || !valid || tooLong}
               onClick={() => run(() => saveMenu(revision, draft))}
             >
               {copy.save}
