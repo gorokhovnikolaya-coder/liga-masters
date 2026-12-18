@@ -186,3 +186,60 @@ test('8а, 8б, 10. Публикации атомарны, доступны со
   assert.equal(historical.statusCode, 200, historical.body)
   assert.equal(historical.json().positions[0].min, 10000)
 })
+
+test('8а.1, 10. Импорт прайса проверяет файл целиком и обновляет только цены в черновике', async () => {
+  const csv = [
+    '\uFEFFНазвание работы;Единица расчёта;Цена от;Цена до;Минуты;Описание работы;Активна',
+    'Установка розеток;шт.;130;130;30;"Монтаж; без материалов";да',
+    'Выезд;услуга;0;0;30;В городе;да',
+    'Минимальный заказ;услуга;2500;2500;30;Тест;нет',
+    '',
+  ].join('\r\n')
+  const read = async () => (await admin('GET', '/price', undefined, owner)).json()
+  const before = await read()
+  const body = { revision: before.revision, csv, preview: false }
+  const send = (data) => admin('POST', '/price/import', data, owner)
+  assert.equal((await admin('POST', '/price/import', body)).statusCode, 401)
+  const preview = await send({ ...body, preview: true })
+  assert.equal(preview.statusCode, 200, preview.body)
+  assert.deepEqual(preview.json(), { added: 3, updated: 0, unchanged: 0 })
+  assert.deepEqual(await read(), before)
+  const [header, line] = csv.split(/\r?\n/)
+  for (const invalid of [
+    csv + line,
+    csv + 'bad',
+    csv.replace(';2500;2500;', ';2501;2500;'),
+    header,
+    'bad',
+  ]) {
+    assert.equal((await send({ ...body, csv: invalid })).statusCode, 400)
+  }
+  assert.deepEqual(await read(), before)
+  assert.equal((await send(body)).statusCode, 200)
+  assert.equal((await send(body)).statusCode, 409)
+  const after = await read()
+  assert.deepEqual(after.published, before.published)
+  assert.deepEqual(after.draft.slice(0, before.draft.length), before.draft)
+  assert.equal(after.draft.length, before.draft.length + 3)
+  const item = after.draft[before.draft.length]
+  assert.equal(item.min, 13000)
+  assert.equal(item.category, 'electric')
+  assert.equal(after.draft.at(-1).active, false)
+  assert.equal(after.draft.at(-2).max, 0)
+  assert.deepEqual((await send({ ...body, revision: after.revision })).json(), {
+    added: 0,
+    updated: 0,
+    unchanged: 3,
+  })
+  const updated = await send({
+    ...body,
+    revision: after.revision,
+    csv: header + '\n' + line.replace(';130;130;30;', ';150,50;200;60;'),
+  })
+  assert.deepEqual(updated.json(), { added: 0, updated: 1, unchanged: 0 })
+  const result = await read()
+  const changed = result.draft[before.draft.length]
+  assert.deepEqual(changed, { ...item, min: 15050, max: 20000, updatedAt: changed.updatedAt })
+  assert.equal(result.draft.length, after.draft.length)
+  assert.deepEqual(result.published, before.published)
+})

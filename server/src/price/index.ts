@@ -1,3 +1,4 @@
+import { mergePriceCsv } from './import.ts'
 import { priceErrors } from './validation.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -7,6 +8,7 @@ import type {
   DiagnosticTerms,
   PriceAdminData,
   PriceFields,
+  PriceImport,
   PricePosition,
   PublishedPosition,
   PublishedPrice,
@@ -82,6 +84,29 @@ async function lockDraft(client: PoolClient, revision: number) {
   return rows.at(0)
 }
 
+async function writeDraft(client: PoolClient, positions: PricePosition[]) {
+  await client.query('UPDATE price_draft SET positions = $1, revision = revision + 1', [
+    JSON.stringify(positions),
+  ])
+}
+
+export async function importPrice(
+  client: PoolClient,
+  staffId: string,
+  { revision, csv, preview }: PriceImport,
+) {
+  const draft = await lockDraft(client, revision)
+  if (!draft) {
+    return
+  }
+  const summary = mergePriceCsv(csv, draft.positions, await readPilotSettings(client, true))
+  if (!preview && !('error' in summary) && (summary.added || summary.updated)) {
+    await writeDraft(client, draft.positions)
+    await recordOperation(client, { staffId }, 'price.imported', null, { ...summary })
+  }
+  return summary
+}
+
 export async function savePricePosition(
   client: PoolClient,
   staffId: string,
@@ -115,9 +140,7 @@ export async function savePricePosition(
     draft.positions.push(position)
   }
 
-  await client.query('UPDATE price_draft SET positions = $1, revision = revision + 1', [
-    JSON.stringify(draft.positions),
-  ])
+  await writeDraft(client, draft.positions)
   await recordOperation(client, { staffId }, 'price.position-saved', position.id, {
     active: position.active,
   })

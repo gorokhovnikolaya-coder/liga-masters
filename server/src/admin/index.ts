@@ -26,12 +26,13 @@ import {
   type MasterFields,
 } from '../masters/index.ts'
 import {
+  importPrice,
   publishPrice,
   readPriceAdminData,
   readPublishedPrice,
   savePricePosition,
 } from '../price/index.ts'
-import type { PriceFields } from '../price/types.ts'
+import type { PriceFields, PriceImport } from '../price/types.ts'
 import {
   applyIntervention,
   interventionActions,
@@ -62,6 +63,7 @@ import {
   masterUpdateBody,
   objectSchema,
   priceDraftBody,
+  priceImportBody,
   priceVersionParams,
   registryQuery,
   publishPriceBody,
@@ -507,6 +509,23 @@ export const registerAdminRoutes: FastifyPluginAsync<{ pool: Pool }> = async (ap
   )
 
   app.get('/price', (request, reply) => withStaff(request, reply, readPriceAdminData))
+
+  app.post<{ Body: PriceImport }>(
+    '/price/import',
+    { schema: { body: priceImportBody } },
+    (request, reply) =>
+      withStaff(request, reply, async (client, account) => {
+        const result = await importPrice(client, account.id, request.body)
+        if (!result) {
+          reply.code(409)
+          return { error: adminConflict }
+        }
+        if ('error' in result) {
+          reply.code(400)
+        }
+        return result
+      }),
+  )
 
   app.put<{ Body: { revision: number; position: PriceFields; id?: string } }>(
     '/price/draft',
