@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { readPilotSettings } from '../admin/settings.ts'
+import { renderWelcome, type MaxMenu } from './max-menu.ts'
 import { startDialogPrompt, welcomeDialogMessage } from '../constants.ts'
 import {
   confirmMaxLink,
@@ -34,6 +35,7 @@ import {
   masterScheduleFormat,
   masterScheduleHelp,
   masterUnavailable,
+  maxGuestName,
   maxLinkAccepted,
   maxLinkButton,
   maxLinkConfirmation,
@@ -106,6 +108,16 @@ export async function handleOnboarding(
       }
     }
 
+    if (route.channel === 'max') {
+      const { rows } = await client.query<{ content: MaxMenu }>(
+        'SELECT content FROM max_menu_versions ORDER BY version DESC LIMIT 1',
+      )
+      const menu = rows[0].content
+      state.maxMenu = {
+        ...menu,
+        welcome: renderWelcome(menu.welcome, event.firstName || maxGuestName),
+      }
+    }
     const settings = action.payload ? await readPilotSettings(client) : undefined
     const source = settings?.sources.find(({ code }) => code === action.payload)?.code
     await saveDialogState(client, context, {
@@ -117,7 +129,7 @@ export async function handleOnboarding(
     })
     const master = await readActiveMaster(client, masterUserId)
     return {
-      text: welcomeDialogMessage,
+      text: state.maxMenu?.welcome ?? welcomeDialogMessage,
       buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
     }
   }
@@ -143,7 +155,7 @@ export async function handleOnboarding(
     })
     const master = await readActiveMaster(client, masterUserId)
     return {
-      text: welcomeDialogMessage,
+      text: state.maxMenu?.welcome ?? welcomeDialogMessage,
       buttons: [...clientMenuButtons(context), ...(master ? [masterButton] : [])],
     }
   }

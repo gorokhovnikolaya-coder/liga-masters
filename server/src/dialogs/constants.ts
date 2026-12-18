@@ -1,5 +1,6 @@
 export const masterMenuTitle = 'Меню мастера'
 export const masterMenuLabel = 'Мастер'
+export const maxGuestName = 'гость'
 export const clientMenuLabel = 'Клиент'
 export const masterUnavailable =
   'Меню мастера недоступно. После подключения дождитесь активации профиля.'

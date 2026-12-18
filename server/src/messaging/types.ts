@@ -13,6 +13,7 @@ export interface ChannelEvent {
   eventId: string
   route: ChannelRoute
   externalUserId: string
+  firstName?: string
   action: ChannelAction
 }
 

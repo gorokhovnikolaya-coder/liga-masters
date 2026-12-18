@@ -9,16 +9,17 @@ export function newRequestsPaused(context: ConversationContext) {
 }
 
 export function clientMenuButtons(context: ConversationContext) {
+  const labels = context.state.maxMenu ?? copy
   const buttons = []
   if (!newRequestsPaused(context)) {
     buttons.push(
       context.state.clientDraft
-        ? { label: copy.continueDraft, value: '/draft resume' }
-        : { label: copy.newRequest, value: '/draft new' },
+        ? { label: labels.continueDraft, value: '/draft resume' }
+        : { label: labels.newRequest, value: '/draft new' },
     )
   }
   if (context.state.clientDraft) {
-    buttons.push({ label: copy.deleteDraft, value: '/draft delete' })
+    buttons.push({ label: labels.deleteDraft, value: '/draft delete' })
   }
-  return [...buttons, myRequestsButton]
+  return [...buttons, { ...myRequestsButton, label: labels.myRequests }]
 }

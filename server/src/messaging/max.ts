@@ -1,3 +1,4 @@
+import { maxMessageLength, maxFirstNameLength } from './max-limits.ts'
 import type { FastifyPluginCallback } from 'fastify'
 import type { Pool } from 'pg'
 import type { MaxConfig } from '../config.ts'
@@ -78,6 +79,14 @@ function readMaxUpdate(input: unknown, botId: string) {
     eventId,
     route: { channel: 'max', botId, destinationId: externalUserId },
     externalUserId,
+    ...(action.kind === 'start' && typeof user?.first_name === 'string'
+      ? {
+          firstName: user.first_name
+            .trim()
+            .slice(0, maxFirstNameLength)
+            .replace(/[\uD800-\uDBFF]$/, ''),
+        }
+      : {}),
     action,
   }
   return { event, callbackId }
@@ -194,7 +203,7 @@ export function createMaxAdapter(
         buttons.length > maxKeyboardRows ||
         !userIdPattern.test(destinationId) ||
         !message.text ||
-        message.text.length > 4000 ||
+        message.text.length > maxMessageLength ||
         buttons.some(
           ({ label, value }) => !label || label.length > 128 || !value || value.length > 1024,
         )
