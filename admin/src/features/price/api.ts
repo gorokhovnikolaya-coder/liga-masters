@@ -1,4 +1,6 @@
 import type {
+  PriceImport,
+  PriceImportSummary,
   PriceAdminData,
   PriceFields,
   PublishedPrice,
@@ -23,4 +25,8 @@ export function savePricePosition(fields: {
   id?: string
 }) {
   return adminRequest('/price/draft', { method: 'PUT', body: fields })
+}
+
+export function importPrice(body: PriceImport) {
+  return adminRequest<PriceImportSummary>('/price/import', { method: 'POST', body })
 }

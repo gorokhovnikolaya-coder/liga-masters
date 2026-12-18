@@ -191,6 +191,11 @@ select {
   font-size: 14px;
   color: var(--text);
 }
+.price-fields label:has(> :required) > span::after {
+  content: ' *';
+  color: var(--danger);
+}
+[aria-invalid='true'],
 input:user-invalid,
 textarea:user-invalid,
 select:user-invalid {

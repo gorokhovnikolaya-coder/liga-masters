@@ -1,3 +1,5 @@
+import { mergePriceCsv } from './import.ts'
+import { priceErrors } from './validation.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { readPilotSettings, type PilotSettings } from '../admin/settings.ts'
@@ -6,6 +8,7 @@ import type {
   DiagnosticTerms,
   PriceAdminData,
   PriceFields,
+  PriceImport,
   PricePosition,
   PublishedPosition,
   PublishedPrice,
@@ -28,19 +31,7 @@ function publishable(
   position: PricePosition,
   settings: PilotSettings,
 ): position is PublishedPosition {
-  return (
-    !!(position.name && position.unit && position.description) &&
-    settings.categories.some(({ code }) => code === position.category) &&
-    settings.specializations.some(({ code }) => code === position.specialization) &&
-    position.min !== null &&
-    position.max !== null &&
-    position.max >= position.min &&
-    position.minutes !== null &&
-    (position.trip !== 'separate' ||
-      (position.tripMin !== null &&
-        position.tripMax !== null &&
-        position.tripMax >= position.tripMin))
-  )
+  return Object.keys(priceErrors(position, settings)).length === 0
 }
 
 export async function readPublishedPrice(db: Pool | PoolClient, version?: number) {
@@ -93,6 +84,29 @@ async function lockDraft(client: PoolClient, revision: number) {
   return rows.at(0)
 }
 
+async function writeDraft(client: PoolClient, positions: PricePosition[]) {
+  await client.query('UPDATE price_draft SET positions = $1, revision = revision + 1', [
+    JSON.stringify(positions),
+  ])
+}
+
+export async function importPrice(
+  client: PoolClient,
+  staffId: string,
+  { revision, csv, preview }: PriceImport,
+) {
+  const draft = await lockDraft(client, revision)
+  if (!draft) {
+    return
+  }
+  const summary = mergePriceCsv(csv, draft.positions, await readPilotSettings(client, true))
+  if (!preview && !('error' in summary) && (summary.added || summary.updated)) {
+    await writeDraft(client, draft.positions)
+    await recordOperation(client, { staffId }, 'price.imported', null, { ...summary })
+  }
+  return summary
+}
+
 export async function savePricePosition(
   client: PoolClient,
   staffId: string,
@@ -126,9 +140,7 @@ export async function savePricePosition(
     draft.positions.push(position)
   }
 
-  await client.query('UPDATE price_draft SET positions = $1, revision = revision + 1', [
-    JSON.stringify(draft.positions),
-  ])
+  await writeDraft(client, draft.positions)
   await recordOperation(client, { staffId }, 'price.position-saved', position.id, {
     active: position.active,
   })

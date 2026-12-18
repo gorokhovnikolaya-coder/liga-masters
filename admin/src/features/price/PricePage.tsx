@@ -1,5 +1,8 @@
-import { Plus, Upload } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { priceErrors } from '../../../../server/src/price/validation'
+import { toast } from 'sonner'
+import { AdminRequestError } from '../../shared/api/admin-api'
+import { FileUp, Plus, Upload } from 'lucide-react'
+import { Fragment, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type {
   DiagnosticTerms,
@@ -13,9 +16,10 @@ import { formatMoscowTime } from '../../shared/format'
 import { Badge } from '../../shared/ui/Badge'
 import { Loading, RequestFeedback } from '../../shared/ui/RequestFeedback'
 import { CatalogSelect, PricePositionForm } from './PricePositionForm'
-import { publishPrice, readPrice, readPriceVersion, savePricePosition } from './api'
+import { importPrice, publishPrice, readPrice, readPriceVersion, savePricePosition } from './api'
 import {
   priceTable,
+  priceImportLabels,
   priceActive,
   priceAllCategories,
   priceAllSpecializations,
@@ -169,7 +173,9 @@ export function PriceVersionPage() {
 export function PricePage() {
   const price = useAdminData(readPrice)
   const operation = useAdminAction()
-  const pending = operation.pending || price.loading
+  const upload = useAdminAction(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pending = operation.pending || upload.pending || price.loading
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
   const [specialization, setSpecialization] = useState('')
@@ -204,6 +210,29 @@ export function PricePage() {
         (!specialization || specialization === position.specialization),
     )
     .sort((a, b) => a.draftTerms.category.localeCompare(b.draftTerms.category, 'ru'))
+  async function uploadCsv(file: File, revision: number) {
+    if (!file.size || file.size > 512000) {
+      throw new AdminRequestError(400, priceImportLabels.size)
+    }
+    const csv = await file.text()
+    const { added, updated, unchanged } = await importPrice({ revision, csv, preview: true })
+    if (!added && !updated) {
+      toast.info(priceImportLabels.identical)
+      return
+    }
+    const message = [
+      priceImportLabels.added + ' · ' + added,
+      priceImportLabels.updated + ' · ' + updated,
+      priceImportLabels.unchanged + ' · ' + unchanged,
+      priceImportLabels.confirm,
+    ].join('\n')
+    if (window.confirm(message)) {
+      await importPrice({ revision, csv, preview: false })
+      price.reload()
+      toast.success(priceImportLabels.saved)
+    }
+  }
+
   function confirmPublish() {
     const diagnosticChanged =
       data?.diagnostic?.terms !== data?.published?.diagnostic?.terms ||
@@ -226,6 +255,7 @@ export function PricePage() {
       <h1>{priceTitle}</h1>
       <div className="form-stack">
         <RequestFeedback error={price.error} reload={price.reload} />
+        <RequestFeedback error={upload.error} reload={price.reload} />
         <RequestFeedback error={operation.error} reload={price.reload} />
         {!data && !price.error && <Loading />}
         {data && (
@@ -275,6 +305,27 @@ export function PricePage() {
                   >
                     <Plus />
                     {priceNewPosition}
+                  </button>
+                  <input
+                    hidden
+                    ref={fileInput}
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) {
+                        void upload.run(() => uploadCsv(file, data.revision))
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={pending || editing !== null}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <FileUp />
+                    {upload.pending ? priceImportLabels.pending : priceImportLabels.upload}
                   </button>
                 </div>
               </div>
@@ -374,7 +425,12 @@ export function PricePage() {
                                   {draftTerms.specialization} · {position.unit}
                                 </small>
                                 {data.invalidIds.includes(position.id) && (
-                                  <small className="danger">{pricePositionInvalid}</small>
+                                  <small className="danger">
+                                    {pricePositionInvalid}:{' '}
+                                    {Object.keys(priceErrors(position, data))
+                                      .map((key) => priceFieldLabels[key as keyof PriceFields])
+                                      .join(' · ')}
+                                  </small>
                                 )}
                               </th>
                               <td>

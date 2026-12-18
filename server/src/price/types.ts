@@ -56,3 +56,15 @@ export interface PriceAdminData extends PriceCatalogs {
   published: PublishedPrice | null
   history: { version: number; actor: string; publishedAt: string }[]
 }
+
+export interface PriceImport {
+  revision: number
+  csv: string
+  preview: boolean
+}
+
+export interface PriceImportSummary {
+  added: number
+  updated: number
+  unchanged: number
+}

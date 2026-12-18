@@ -93,6 +93,7 @@ const pricePositionBody = objectSchema({
   active: flag,
 })
 const revision = version
+export const priceImportBody = objectSchema({ revision, csv: stringSchema(512000), preview: flag })
 export const priceDraftBody = objectSchema(
   { revision, position: pricePositionBody, id: idParams.properties.id },
   ['revision', 'position'],
