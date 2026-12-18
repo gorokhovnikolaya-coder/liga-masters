@@ -10,6 +10,8 @@ import { saveLabel, savingLabel } from '../../shared/constants'
 import {
   cancelLabel,
   priceCalculationLabels,
+  priceDescriptionHint,
+  saveIncompleteDraft,
   priceFieldLabels,
   priceErrorMessages,
   priceMaterialsLabels,
@@ -24,6 +26,7 @@ export function CatalogSelect({
   entries,
   value,
   error,
+  required,
   emptyLabel = priceUnspecified,
   onChange,
 }: {
@@ -31,14 +34,16 @@ export function CatalogSelect({
   label: string
   entries: PriceAdminData['categories']
   value?: string
+  required?: boolean
   error?: string
   emptyLabel?: string
   onChange?: (value: string) => void
 }) {
   return (
     <label>
-      {label}
+      <span>{label}</span>
       <select
+        required={required}
         aria-invalid={!!error}
         name={name}
         defaultValue={value ?? ''}
@@ -63,15 +68,18 @@ function AmountInput({
   field,
   amount,
   error,
+  required,
 }: {
   field: 'min' | 'max' | 'tripMin' | 'tripMax'
+  required?: boolean
   error?: string
   amount?: number | null
 }) {
   return (
     <label>
-      {priceFieldLabels[field]}
+      <span>{priceFieldLabels[field]}</span>
       <input
+        required={required}
         aria-invalid={!!error}
         name={field}
         type="number"
@@ -123,6 +131,7 @@ export function PricePositionForm({
   onCancel: () => void
 }) {
   const [fields, setFields] = useState<PriceFields | undefined>(position)
+  const required = fields?.active ?? true
   const trip = fields?.trip ?? 'included'
   const errors: PriceErrors = fields ? priceErrors(fields, data) : {}
   function error(key: keyof PriceFields) {
@@ -136,13 +145,27 @@ export function PricePositionForm({
       onChange={(event) => setFields(readFields(event.currentTarget))}
       onSubmit={(event) => {
         event.preventDefault()
+        const submitter = event.nativeEvent.submitter
+        if (Object.keys(errors).length && !submitter?.hasAttribute('formnovalidate')) {
+          return
+        }
+
+        // В неполном черновике допускаются пропуски, но не ошибки ввода чисел.
+        for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>(
+          'input[type=number]:invalid',
+        )) {
+          if ((input.value || input.validity.badInput) && !input.reportValidity()) {
+            return
+          }
+        }
         onSave(readFields(event.currentTarget))
       }}
     >
-      <fieldset className="form-grid" disabled={pending}>
+      <fieldset className="form-grid price-fields" disabled={pending}>
         <label>
-          {priceFieldLabels.name}
+          <span>{priceFieldLabels.name}</span>
           <input
+            required={required}
             autoFocus
             aria-invalid={!!errors.name}
             name="name"
@@ -152,6 +175,7 @@ export function PricePositionForm({
           {errors.name && <small className="danger">{error('name')}</small>}
         </label>
         <CatalogSelect
+          required={required}
           name="category"
           error={error('category')}
           label={priceFieldLabels.category}
@@ -159,6 +183,7 @@ export function PricePositionForm({
           value={position?.category}
         />
         <CatalogSelect
+          required={required}
           name="specialization"
           error={error('specialization')}
           label={priceFieldLabels.specialization}
@@ -166,8 +191,9 @@ export function PricePositionForm({
           value={position?.specialization}
         />
         <label>
-          {priceFieldLabels.unit}
+          <span>{priceFieldLabels.unit}</span>
           <input
+            required={required}
             aria-invalid={!!errors.unit}
             name="unit"
             defaultValue={position?.unit}
@@ -176,8 +202,12 @@ export function PricePositionForm({
           {errors.unit && <small className="danger">{error('unit')}</small>}
         </label>
         <label>
-          {priceFieldLabels.calculation}
-          <select name="calculation" defaultValue={position?.calculation ?? 'quantity'}>
+          <span>{priceFieldLabels.calculation}</span>
+          <select
+            required={required}
+            name="calculation"
+            defaultValue={position?.calculation ?? 'quantity'}
+          >
             {Object.entries(priceCalculationLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -186,8 +216,9 @@ export function PricePositionForm({
           </select>
         </label>
         <label>
-          {priceFieldLabels.minutes}
+          <span>{priceFieldLabels.minutes}</span>
           <input
+            required={required}
             aria-invalid={!!errors.minutes}
             name="minutes"
             type="number"
@@ -197,11 +228,11 @@ export function PricePositionForm({
           />
           {errors.minutes && <small className="danger">{error('minutes')}</small>}
         </label>
-        <AmountInput field="min" error={error('min')} amount={position?.min} />
-        <AmountInput field="max" error={error('max')} amount={position?.max} />
+        <AmountInput required={required} field="min" error={error('min')} amount={position?.min} />
+        <AmountInput required={required} field="max" error={error('max')} amount={position?.max} />
         <label>
-          {priceFieldLabels.trip}
-          <select name="trip" defaultValue={position?.trip ?? 'included'}>
+          <span>{priceFieldLabels.trip}</span>
+          <select required={required} name="trip" defaultValue={position?.trip ?? 'included'}>
             {Object.entries(priceTripLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -210,8 +241,12 @@ export function PricePositionForm({
           </select>
         </label>
         <label>
-          {priceFieldLabels.materials}
-          <select name="materials" defaultValue={position?.materials ?? 'separate'}>
+          <span>{priceFieldLabels.materials}</span>
+          <select
+            required={required}
+            name="materials"
+            defaultValue={position?.materials ?? 'separate'}
+          >
             {Object.entries(priceMaterialsLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -221,19 +256,32 @@ export function PricePositionForm({
         </label>
         {trip === 'separate' && (
           <>
-            <AmountInput field="tripMin" error={error('tripMin')} amount={fields?.tripMin} />
-            <AmountInput field="tripMax" error={error('tripMax')} amount={fields?.tripMax} />
+            <AmountInput
+              required={required}
+              field="tripMin"
+              error={error('tripMin')}
+              amount={fields?.tripMin}
+            />
+            <AmountInput
+              required={required}
+              field="tripMax"
+              error={error('tripMax')}
+              amount={fields?.tripMax}
+            />
           </>
         )}
         <label>
-          {priceFieldLabels.description}
+          <span>{priceFieldLabels.description}</span>
           <textarea
+            required={required}
+            aria-describedby="price-description-hint"
             aria-invalid={!!errors.description}
             name="description"
             rows={2}
             defaultValue={position?.description}
             maxLength={priceTextLimits.description}
           />
+          <small id="price-description-hint">{priceDescriptionHint}</small>
           {errors.description && <small className="danger">{error('description')}</small>}
         </label>
         <label className="checkbox">
@@ -245,6 +293,11 @@ export function PricePositionForm({
         <button type="submit" className="primary" disabled={pending}>
           {pending ? savingLabel : saveLabel}
         </button>
+        {Object.keys(errors).length > 0 && (
+          <button type="submit" formNoValidate disabled={pending}>
+            {saveIncompleteDraft}
+          </button>
+        )}
         <button type="button" onClick={onCancel} disabled={pending}>
           {cancelLabel}
         </button>

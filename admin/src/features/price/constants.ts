@@ -12,7 +12,7 @@ export const priceNoVersion = 'Публикаций пока нет'
 export const priceUnspecified = 'Не указано'
 export const priceNoPositions = 'Позиций нет'
 export const priceNoSearchResults = 'По заданным фильтрам позиций нет'
-export const priceSearchLabel = 'Поиск по названию и применимости'
+export const priceSearchLabel = 'Поиск по названию и описанию работы'
 export const priceAllCategories = 'Все категории'
 export const priceAllSpecializations = 'Все специализации'
 export const priceUnnamedPosition = 'Позиция без названия'
@@ -39,6 +39,10 @@ export const pricePositionChanged = 'Есть изменения'
 
 export const priceTextLimits = { name: 120, unit: 80, description: 1000 }
 
+export const priceDescriptionHint =
+  'Укажите, что входит в стоимость и при каких условиях выполняется работа.'
+export const saveIncompleteDraft = 'Сохранить неполный черновик'
+
 export const priceFieldLabels = {
   name: 'Название работы',
   category: 'Категория',
@@ -52,7 +56,7 @@ export const priceFieldLabels = {
   tripMax: 'Стоимость выезда до, ₽',
   materials: 'Материалы',
   minutes: 'Длительность за единицу, мин',
-  description: 'Применимость',
+  description: 'Описание работы',
   active: 'Архивировать позицию',
 }
 
